@@ -47,7 +47,7 @@ public abstract class EnumComparer : IEqualityComparer, IComparer
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(Enums.DynamicCodeMessage)]
 #endif
     public static EnumComparer GetInstance(Type enumType) => Enums.GetCache(enumType).EnumComparer;
 
@@ -138,7 +138,7 @@ public sealed class EnumComparerUnsafe<TEnum> : EnumComparer, IEqualityComparer<
     /// </summary>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(Enums.DynamicCodeMessage)]
 #endif
     public static EnumComparerUnsafe<TEnum> GetInstance()
     {

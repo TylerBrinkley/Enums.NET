@@ -235,7 +235,7 @@ public enum Color
 
 A parser which switches over the members' names is also generated. The generic `Enums.TryParse` and `Enums.Parse` methods use it automatically when no formats are specified, including when called from generic code or other assemblies.
 
-This is intended for Native AOT, where it makes an enum's first use many times faster and allows the methods that take a `Type`, such as `Enums.GetNames(typeof(Color))`, to be used with the enum. Those methods still produce the `IL3050` warning which can be suppressed when all the enums used with them are generated. Parsing a member's name is also two to three times faster. Without Native AOT it's usually not worthwhile as each generated enum adds roughly 0.1 ms to startup and its first use is slower, while parsing is only slightly faster.
+This is intended for Native AOT, where it makes an enum's first use many times faster and allows the methods that take a `Type`, such as `Enums.GetNames(typeof(Color))`, and the `Unsafe` methods, such as `Enums.GetNamesUnsafe<TEnum>()`, to be used with the enum. Those methods still produce the `IL3050` warning which can be suppressed when all the enums used with them are generated. Parsing a member's name is also two to three times faster. Without Native AOT it's usually not worthwhile as each generated enum adds roughly 0.1 ms to startup and its first use is slower, while parsing is only slightly faster.
 
 * Requires C# 9 and the .NET 7 SDK or Visual Studio 2022 17.4 or later.
 * Enums and attributes must be accessible from another file in the assembly, e.g. not `private`. Otherwise a warning is reported and reflection is used.
