@@ -90,7 +90,7 @@ internal sealed class ValuesContainer<TEnum, TUnderlying, TUnderlyingOperations>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-internal sealed class NonGenericValuesContainer<TEnum, TUnderlying, TUnderlyingOperations> : IReadOnlyList<object>
+internal sealed partial class NonGenericValuesContainer<TEnum, TUnderlying, TUnderlyingOperations> : IReadOnlyList<object>
     where TEnum : struct, Enum
     where TUnderlying : struct, IComparable<TUnderlying>, IEquatable<TUnderlying>, IConvertible
 #if NET7_0_OR_GREATER

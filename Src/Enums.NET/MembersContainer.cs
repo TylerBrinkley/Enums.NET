@@ -33,7 +33,7 @@ using EnumsNET.Utilities;
 
 namespace EnumsNET;
 
-internal sealed class MembersContainer<TEnum> : IReadOnlyList<EnumMember<TEnum>>
+internal sealed partial class MembersContainer<TEnum> : IReadOnlyList<EnumMember<TEnum>>
     where TEnum : struct, Enum
 {
     private readonly IEnumerable<EnumMemberInternal> _members;

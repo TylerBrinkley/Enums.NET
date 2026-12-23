@@ -31,7 +31,7 @@ using EnumsNET.Utilities;
 
 namespace EnumsNET;
 
-internal sealed class NamesContainer : IReadOnlyList<string>
+internal sealed partial class NamesContainer : IReadOnlyList<string>
 {
     private readonly IEnumerable<EnumMemberInternal> _members;
     private string[]? _namesArray;
