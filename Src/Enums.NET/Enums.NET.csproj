@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net461;net7;netcoreapp3.0;netstandard2.1;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net461;net7;net7-windows10.0.19041;netcoreapp3.0;netstandard2.1;netstandard2.0</TargetFrameworks>
     <AssemblyVersion>5.0.0.0</AssemblyVersion>
     <FileVersion>5.0.0</FileVersion>
     <VersionPrefix>5.0.0</VersionPrefix>
@@ -53,6 +53,14 @@
   <PropertyGroup Condition="'$(TargetFramework)' == 'net7'">
     <AssemblyTitle>Enums.NET .NET 7</AssemblyTitle>
     <DefineConstants>NULLABLE_ATTRIBUTES;SPAN;SPAN_PARSE</DefineConstants>
+	<IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net7-windows10.0.19041'">
+    <AssemblyTitle>Enums.NET .NET 7 Windows</AssemblyTitle>
+    <DefineConstants>NULLABLE_ATTRIBUTES;SPAN;SPAN_PARSE</DefineConstants>
+    <IsAotCompatible>true</IsAotCompatible>
+    <CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'netcoreapp3.0'">
     <AssemblyTitle>Enums.NET .NET Core 3.0</AssemblyTitle>

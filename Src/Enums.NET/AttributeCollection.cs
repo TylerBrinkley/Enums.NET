@@ -32,7 +32,7 @@ namespace EnumsNET;
 /// <summary>
 /// An <see cref="Attribute"/> collection. 
 /// </summary>
-public sealed class AttributeCollection : IList<Attribute>, IReadOnlyList<Attribute>
+public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyList<Attribute>
 {
     internal static readonly AttributeCollection Empty = new([]);
 

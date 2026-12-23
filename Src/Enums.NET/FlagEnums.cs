@@ -25,6 +25,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace EnumsNET;
@@ -1104,6 +1105,9 @@ public static class FlagEnums
     /// <typeparam name="TEnum">The enum type.</typeparam>
     /// <returns>Indication if <typeparamref name="TEnum"/> is marked with the <see cref="FlagsAttribute"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool IsFlagEnumUnsafe<TEnum>() => Enums.GetCacheUnsafe<TEnum>().IsFlagEnum;
 
     /// <summary>
@@ -1112,6 +1116,9 @@ public static class FlagEnums
     /// <typeparam name="TEnum">The enum type.</typeparam>
     /// <returns>All the flags defined by <typeparamref name="TEnum"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum GetAllFlagsUnsafe<TEnum>()
     {
         TEnum result = default!;
@@ -1128,6 +1135,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns>Indication of whether <paramref name="value"/> is a valid flag combination of <typeparamref name="TEnum"/>'s defined flags.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool IsValidFlagCombinationUnsafe<TEnum>(TEnum value) => Enums.GetCacheUnsafe<TEnum>().IsValidFlagCombination(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
     /// <summary>
@@ -1139,6 +1149,9 @@ public static class FlagEnums
     /// <returns>The names of <paramref name="value"/>'s flags delimited with commas or if empty returns the name of the zero flag if defined otherwise "0".
     /// If <paramref name="value"/> is not a valid flag combination <c>null</c> is returned.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string FormatFlagsUnsafe<TEnum>(TEnum value) => Enums.GetCacheUnsafe<TEnum>().FormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), null, Enums.DefaultFormats)!;
 
     /// <summary>
@@ -1151,6 +1164,9 @@ public static class FlagEnums
     /// <returns>The names of <paramref name="value"/>'s flags delimited with <paramref name="delimiter"/> or if empty returns the name of the zero flag if defined otherwise "0".
     /// If <paramref name="value"/> is not a valid flag combination <c>null</c> is returned.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string FormatFlagsUnsafe<TEnum>(TEnum value, string? delimiter) => Enums.GetCacheUnsafe<TEnum>().FormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), delimiter, Enums.DefaultFormats)!;
 
     /// <summary>
@@ -1168,6 +1184,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlagsUnsafe<TEnum>(TEnum value, string? delimiter, EnumFormat format) => Enums.GetCacheUnsafe<TEnum>().FormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), delimiter, ValueCollection.Create(format));
 
     /// <summary>
@@ -1186,6 +1205,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlagsUnsafe<TEnum>(TEnum value, string? delimiter, EnumFormat format0, EnumFormat format1) => Enums.GetCacheUnsafe<TEnum>().FormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), delimiter, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -1205,6 +1227,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlagsUnsafe<TEnum>(TEnum value, string? delimiter, EnumFormat format0, EnumFormat format1, EnumFormat format2) => Enums.GetCacheUnsafe<TEnum>().FormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), delimiter, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -1222,6 +1247,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlagsUnsafe<TEnum>(TEnum value, string? delimiter, params EnumFormat[]? formats) => Enums.GetCacheUnsafe<TEnum>().FormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
 #if SPAN
@@ -1238,6 +1266,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryFormatFlagsUnsafe<TEnum>(TEnum value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> delimiter = default, params EnumFormat[]? formats) => Enums.GetCacheUnsafe<TEnum>().TryFormatFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), destination, out charsWritten, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 #endif
 
@@ -1248,6 +1279,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns>The flags that compose <paramref name="value"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static IReadOnlyList<TEnum> GetFlagsUnsafe<TEnum>(TEnum value) => UnsafeUtility.As<IReadOnlyList<TEnum>>(Enums.GetCacheUnsafe<TEnum>().GetFlags(ref UnsafeUtility.As<TEnum, byte>(ref value)));
 
     /// <summary>
@@ -1257,6 +1291,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns>The <see cref="EnumMember{TEnum}"/>s of the flags that compose <paramref name="value"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static IReadOnlyList<EnumMember<TEnum>> GetFlagMembersUnsafe<TEnum>(TEnum value) => UnsafeUtility.As<IReadOnlyList<EnumMember<TEnum>>>(Enums.GetCacheUnsafe<TEnum>().GetFlagMembers(ref UnsafeUtility.As<TEnum, byte>(ref value)));
 
     /// <summary>
@@ -1265,6 +1302,9 @@ public static class FlagEnums
     /// <typeparam name="TEnum">The enum type.</typeparam>
     /// <returns>The flag count of <typeparamref name="TEnum"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static int GetFlagCountUnsafe<TEnum>() => Enums.GetCacheUnsafe<TEnum>().GetFlagCount();
 
     /// <summary>
@@ -1274,6 +1314,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns>The flag count of <paramref name="value"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static int GetFlagCountUnsafe<TEnum>(TEnum value) => Enums.GetCacheUnsafe<TEnum>().GetFlagCount(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
     /// <summary>
@@ -1284,6 +1327,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns>The flag count of <paramref name="otherFlags"/> that <paramref name="value"/> has.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static int GetFlagCountUnsafe<TEnum>(TEnum value, TEnum otherFlags) => Enums.GetCacheUnsafe<TEnum>().GetFlagCount(ref UnsafeUtility.As<TEnum, byte>(ref value), ref UnsafeUtility.As<TEnum, byte>(ref otherFlags));
 
     /// <summary>
@@ -1293,6 +1339,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns>Indication if <paramref name="value"/> has any flags.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAnyFlagsUnsafe<TEnum>(TEnum value) => Enums.GetCacheUnsafe<TEnum>().HasAnyFlags(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
     /// <summary>
@@ -1303,6 +1352,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns>Indication if <paramref name="value"/> has any flags that are in <paramref name="otherFlags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAnyFlagsUnsafe<TEnum>(TEnum value, TEnum otherFlags) => Enums.GetCacheUnsafe<TEnum>().HasAnyFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), ref UnsafeUtility.As<TEnum, byte>(ref otherFlags));
 
     /// <summary>
@@ -1312,6 +1364,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns>Indication if <paramref name="value"/> has all of the flags that are defined in <typeparamref name="TEnum"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAllFlagsUnsafe<TEnum>(TEnum value) => Enums.GetCacheUnsafe<TEnum>().HasAllFlags(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
     /// <summary>
@@ -1322,6 +1377,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns>Indication if <paramref name="value"/> has all of the flags that are in <paramref name="otherFlags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAllFlagsUnsafe<TEnum>(TEnum value, TEnum otherFlags) => Enums.GetCacheUnsafe<TEnum>().HasAllFlags(ref UnsafeUtility.As<TEnum, byte>(ref value), ref UnsafeUtility.As<TEnum, byte>(ref otherFlags));
 
     /// <summary>
@@ -1331,6 +1389,9 @@ public static class FlagEnums
     /// <param name="value">The flags enum value.</param>
     /// <returns><paramref name="value"/> with all of it's flags toggled.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ToggleFlagsUnsafe<TEnum>(TEnum value)
     {
         TEnum result = default!;
@@ -1346,6 +1407,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns><paramref name="value"/> while toggling the flags that are in <paramref name="otherFlags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ToggleFlagsUnsafe<TEnum>(TEnum value, TEnum otherFlags)
     {
         TEnum result = default!;
@@ -1361,6 +1425,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns><paramref name="value"/> with only the flags that are also in <paramref name="otherFlags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CommonFlagsUnsafe<TEnum>(TEnum value, TEnum otherFlags)
     {
         TEnum result = default!;
@@ -1376,6 +1443,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns>Combination of <paramref name="value"/> with the flags in <paramref name="otherFlags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CombineFlagsUnsafe<TEnum>(TEnum value, TEnum otherFlags)
     {
         TEnum result = default!;
@@ -1392,6 +1462,9 @@ public static class FlagEnums
     /// <param name="flag2">The third flags enum value.</param>
     /// <returns>Combination of the flags of <paramref name="flag0"/>, <paramref name="flag1"/>, and <paramref name="flag2"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CombineFlagsUnsafe<TEnum>(TEnum flag0, TEnum flag1, TEnum flag2)
     {
         TEnum result = default!;
@@ -1409,6 +1482,9 @@ public static class FlagEnums
     /// <param name="flag3">The fourth flags enum value.</param>
     /// <returns>Combination of the flags of <paramref name="flag0"/>, <paramref name="flag1"/>, <paramref name="flag2"/>, and <paramref name="flag3"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CombineFlagsUnsafe<TEnum>(TEnum flag0, TEnum flag1, TEnum flag2, TEnum flag3)
     {
         TEnum result = default!;
@@ -1427,6 +1503,9 @@ public static class FlagEnums
     /// <param name="flag4">The fifth flags enum value.</param>
     /// <returns>Combination of the flags of <paramref name="flag0"/>, <paramref name="flag1"/>, <paramref name="flag2"/>, <paramref name="flag3"/>, and <paramref name="flag4"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CombineFlagsUnsafe<TEnum>(TEnum flag0, TEnum flag1, TEnum flag2, TEnum flag3, TEnum flag4)
     {
         TEnum result = default!;
@@ -1441,6 +1520,9 @@ public static class FlagEnums
     /// <param name="flags">The flags enum values.</param>
     /// <returns>Combination of all of the flags of <paramref name="flags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CombineFlagsUnsafe<TEnum>(params TEnum[]? flags) => CombineFlagsUnsafe((IEnumerable<TEnum>?)flags);
 
     /// <summary>
@@ -1450,6 +1532,9 @@ public static class FlagEnums
     /// <param name="flags">The flags enum values.</param>
     /// <returns>Combination of all of the flags of <paramref name="flags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum CombineFlagsUnsafe<TEnum>(IEnumerable<TEnum>? flags)
     {
         var cache = Enums.GetCacheUnsafe<TEnum>();
@@ -1474,6 +1559,9 @@ public static class FlagEnums
     /// <param name="otherFlags">The other flags enum value.</param>
     /// <returns><paramref name="value"/> without the flags specified in <paramref name="otherFlags"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum RemoveFlagsUnsafe<TEnum>(TEnum value, TEnum otherFlags)
     {
         TEnum result = default!;
@@ -1494,6 +1582,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of <typeparamref name="TEnum"/>'s underlying type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value) => ParseFlagsUnsafe<TEnum>(value, false, null, Enums.DefaultFormats);
 
     /// <summary>
@@ -1509,6 +1600,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, null, Enums.DefaultFormats);
 
     /// <summary>
@@ -1525,6 +1619,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase, string? delimiter) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, Enums.DefaultFormats);
 
     /// <summary>
@@ -1544,6 +1641,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase, string? delimiter, EnumFormat format) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, ValueCollection.Create(format));
 
     /// <summary>
@@ -1564,6 +1664,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -1585,6 +1688,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1, EnumFormat format2) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -1604,9 +1710,15 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase, string? delimiter, params EnumFormat[]? formats) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     private static TEnum ParseFlagsUnsafe<TEnum>(string value, bool ignoreCase, string? delimiter, ValueCollection<EnumFormat> formats)
     {
         Preconditions.NotNull(value, nameof(value));
@@ -1631,6 +1743,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase = false, string? delimiter = null) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, Enums.DefaultFormats);
 
     /// <summary>
@@ -1650,6 +1765,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, EnumFormat format) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, ValueCollection.Create(format));
 
     /// <summary>
@@ -1670,6 +1788,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -1691,6 +1812,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1, EnumFormat format2) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -1710,9 +1834,15 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static TEnum ParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, params EnumFormat[]? formats) => ParseFlagsUnsafe<TEnum>(value, ignoreCase, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     private static TEnum ParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, ValueCollection<EnumFormat> formats)
     {
         TEnum result = default!;
@@ -1730,6 +1860,9 @@ public static class FlagEnums
     /// <param name="result">If the conversion succeeds this contains a <typeparamref name="TEnum"/> value that is represented by <paramref name="value"/>.</param>
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, out TEnum result) => TryParseFlagsUnsafe(value, false, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -1742,6 +1875,9 @@ public static class FlagEnums
     /// <param name="result">If the conversion succeeds this contains a <typeparamref name="TEnum"/> value that is represented by <paramref name="value"/>.</param>
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, bool ignoreCase, out TEnum result) => TryParseFlagsUnsafe(value, ignoreCase, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -1755,6 +1891,9 @@ public static class FlagEnums
     /// <param name="result">If the conversion succeeds this contains a <typeparamref name="TEnum"/> value that is represented by <paramref name="value"/>.</param>
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, bool ignoreCase, string? delimiter, out TEnum result) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result);
 
     /// <summary>
@@ -1772,6 +1911,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, bool ignoreCase, string? delimiter, out TEnum result, EnumFormat format) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, ValueCollection.Create(format));
 
     /// <summary>
@@ -1790,6 +1932,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, bool ignoreCase, string? delimiter, out TEnum result, EnumFormat format0, EnumFormat format1) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -1809,6 +1954,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, bool ignoreCase, string? delimiter, out TEnum result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -1826,6 +1974,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(string? value, bool ignoreCase, string? delimiter, out TEnum result, params EnumFormat[]? formats) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
 #if SPAN_PARSE
@@ -1838,6 +1989,9 @@ public static class FlagEnums
     /// <param name="result">If the conversion succeeds this contains a <typeparamref name="TEnum"/> value that is represented by <paramref name="value"/>.</param>
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, out TEnum result) => TryParseFlagsUnsafe(value, false, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -1850,6 +2004,9 @@ public static class FlagEnums
     /// <param name="result">If the conversion succeeds this contains a <typeparamref name="TEnum"/> value that is represented by <paramref name="value"/>.</param>
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result) => TryParseFlagsUnsafe(value, ignoreCase, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -1863,6 +2020,9 @@ public static class FlagEnums
     /// <param name="result">If the conversion succeeds this contains a <typeparamref name="TEnum"/> value that is represented by <paramref name="value"/>.</param>
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out TEnum result) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result);
 
     /// <summary>
@@ -1880,6 +2040,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out TEnum result, EnumFormat format) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, ValueCollection.Create(format));
 
     /// <summary>
@@ -1898,6 +2061,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out TEnum result, EnumFormat format0, EnumFormat format1) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -1917,6 +2083,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out TEnum result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -1934,10 +2103,16 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlagsUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out TEnum result, params EnumFormat[]? formats) => TryParseFlagsUnsafe(value, ignoreCase, delimiter, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 #endif
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     private static bool TryParseFlagsUnsafe<TEnum>(
 #if SPAN_PARSE
         ReadOnlySpan<char>
@@ -1961,6 +2136,9 @@ public static class FlagEnums
     /// <returns>Indication if <paramref name="enumType"/> is marked with the <see cref="FlagsAttribute"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool IsFlagEnum(Type enumType) => Enums.GetCache(enumType).IsFlagEnum;
 
     /// <summary>
@@ -1970,6 +2148,9 @@ public static class FlagEnums
     /// <returns>All the flags defined by <paramref name="enumType"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object GetAllFlags(Type enumType) => Enums.GetCache(enumType).GetAllFlags();
     #endregion
 
@@ -1984,6 +2165,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool IsValidFlagCombination(Type enumType, object value) => Enums.GetCache(enumType).IsValidFlagCombination(value);
 
     /// <summary>
@@ -1998,6 +2182,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string FormatFlags(Type enumType, object value) => Enums.GetCache(enumType).FormatFlags(value, null, Enums.DefaultFormats)!;
 
     /// <summary>
@@ -2013,6 +2200,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string FormatFlags(Type enumType, object value, string? delimiter) => Enums.GetCache(enumType).FormatFlags(value, delimiter, Enums.DefaultFormats)!;
 
     /// <summary>
@@ -2033,6 +2223,9 @@ public static class FlagEnums
     /// <paramref name="value"/> is of an invalid type
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlags(Type enumType, object value, string? delimiter, EnumFormat format) => Enums.GetCache(enumType).FormatFlags(value, delimiter, ValueCollection.Create(format));
 
     /// <summary>
@@ -2054,6 +2247,9 @@ public static class FlagEnums
     /// <paramref name="value"/> is of an invalid type
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlags(Type enumType, object value, string? delimiter, EnumFormat format0, EnumFormat format1) => Enums.GetCache(enumType).FormatFlags(value, delimiter, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -2076,6 +2272,9 @@ public static class FlagEnums
     /// <paramref name="value"/> is of an invalid type
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlags(Type enumType, object value, string? delimiter, EnumFormat format0, EnumFormat format1, EnumFormat format2) => Enums.GetCache(enumType).FormatFlags(value, delimiter, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -2096,6 +2295,9 @@ public static class FlagEnums
     /// <paramref name="value"/> is of an invalid type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static string? FormatFlags(Type enumType, object value, string? delimiter, params EnumFormat[]? formats) => Enums.GetCache(enumType).FormatFlags(value, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
 #if SPAN
@@ -2115,6 +2317,9 @@ public static class FlagEnums
     /// <paramref name="value"/> is of an invalid type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryFormatFlags(Type enumType, object value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> delimiter = default, params EnumFormat[]? formats) => Enums.GetCache(enumType).TryFormatFlags(value, destination, out charsWritten, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 #endif
 
@@ -2128,6 +2333,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static IReadOnlyList<object> GetFlags(Type enumType, object value) => Enums.GetCache(enumType).GetFlags(value);
 
     /// <summary>
@@ -2140,6 +2348,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static IReadOnlyList<EnumMember> GetFlagMembers(Type enumType, object value) => Enums.GetCache(enumType).GetFlagMembers(value);
 
     /// <summary>
@@ -2149,6 +2360,9 @@ public static class FlagEnums
     /// <returns>The flag count of <paramref name="enumType"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static int GetFlagCount(Type enumType) => Enums.GetCache(enumType).GetFlagCount();
 
     /// <summary>
@@ -2161,6 +2375,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static int GetFlagCount(Type enumType, object value) => Enums.GetCache(enumType).GetFlagCount(value);
 
     /// <summary>
@@ -2174,6 +2391,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static int GetFlagCount(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).GetFlagCount(value, otherFlags);
 
     /// <summary>
@@ -2186,6 +2406,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAnyFlags(Type enumType, object value) => Enums.GetCache(enumType).HasAnyFlags(value);
 
     /// <summary>
@@ -2199,6 +2422,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAnyFlags(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).HasAnyFlags(value, otherFlags);
 
     /// <summary>
@@ -2211,6 +2437,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAllFlags(Type enumType, object value) => Enums.GetCache(enumType).HasAllFlags(value);
 
     /// <summary>
@@ -2224,6 +2453,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool HasAllFlags(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).HasAllFlags(value, otherFlags);
 
     /// <summary>
@@ -2236,6 +2468,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ToggleFlags(Type enumType, object value) => Enums.GetCache(enumType).ToggleFlags(value);
 
     /// <summary>
@@ -2249,6 +2484,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ToggleFlags(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).ToggleFlags(value, otherFlags);
 
     /// <summary>
@@ -2262,6 +2500,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object CommonFlags(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).CommonFlags(value, otherFlags);
 
     /// <summary>
@@ -2275,6 +2516,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object CombineFlags(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).CombineFlags(value, otherFlags);
 
     /// <summary>
@@ -2287,6 +2531,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="flags"/> contains a value that is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object CombineFlags(Type enumType, params object[]? flags) => CombineFlags(enumType, (IEnumerable<object>?)flags);
 
     /// <summary>
@@ -2299,6 +2546,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="flags"/> contains a value that is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object CombineFlags(Type enumType, IEnumerable<object>? flags) => Enums.GetCache(enumType).CombineFlags(flags, false);
 
     /// <summary>
@@ -2312,6 +2562,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="value"/> or <paramref name="otherFlags"/> is of an invalid type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object RemoveFlags(Type enumType, object value, object otherFlags) => Enums.GetCache(enumType).RemoveFlags(value, otherFlags);
     #endregion
 
@@ -2327,6 +2580,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of <paramref name="enumType"/>'s underlying type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value) => ParseFlags(enumType, value, false, null, Enums.DefaultFormats);
 
     /// <summary>
@@ -2342,6 +2598,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value, bool ignoreCase) => ParseFlags(enumType, value, ignoreCase, null, Enums.DefaultFormats);
 
     /// <summary>
@@ -2358,6 +2617,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter) => ParseFlags(enumType, value, ignoreCase, delimiter, Enums.DefaultFormats);
 
     /// <summary>
@@ -2377,6 +2639,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, EnumFormat format) => ParseFlags(enumType, value, ignoreCase, delimiter, ValueCollection.Create(format));
 
     /// <summary>
@@ -2397,6 +2662,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1) => ParseFlags(enumType, value, ignoreCase, delimiter, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -2418,6 +2686,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1, EnumFormat format2) => ParseFlags(enumType, value, ignoreCase, delimiter, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -2437,9 +2708,15 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object ParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, params EnumFormat[]? formats) => ParseFlags(enumType, value, ignoreCase, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     private static object ParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, ValueCollection<EnumFormat> formats)
     {
         Preconditions.NotNull(value, nameof(value));
@@ -2462,6 +2739,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object? ParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase = false, string? delimiter = null) => Enums.GetCache(enumType).ParseFlags(value, ignoreCase, delimiter, Enums.DefaultFormats);
 
     /// <summary>
@@ -2481,6 +2761,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object? ParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, EnumFormat format) => Enums.GetCache(enumType).ParseFlags(value, ignoreCase, delimiter, ValueCollection.Create(format));
 
     /// <summary>
@@ -2501,6 +2784,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object? ParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1) => Enums.GetCache(enumType).ParseFlags(value, ignoreCase, delimiter, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -2522,6 +2808,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object? ParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, EnumFormat format0, EnumFormat format1, EnumFormat format2) => Enums.GetCache(enumType).ParseFlags(value, ignoreCase, delimiter, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -2541,6 +2830,9 @@ public static class FlagEnums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static object? ParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, params EnumFormat[]? formats) => Enums.GetCache(enumType).ParseFlags(value, ignoreCase, delimiter, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 #endif
 
@@ -2554,6 +2846,9 @@ public static class FlagEnums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, out object? result) => Enums.GetCache(enumType).TryParseFlags(value, false, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -2567,6 +2862,9 @@ public static class FlagEnums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, bool ignoreCase, out object? result) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -2581,6 +2879,9 @@ public static class FlagEnums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, out object? result) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -2599,6 +2900,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, out object? result, EnumFormat format) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, ValueCollection.Create(format));
 
     /// <summary>
@@ -2618,6 +2922,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, out object? result, EnumFormat format0, EnumFormat format1) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -2638,6 +2945,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, out object? result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -2656,6 +2966,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, string value, bool ignoreCase, string? delimiter, out object? result, params EnumFormat[]? formats) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 
 #if SPAN_PARSE
@@ -2669,6 +2982,9 @@ public static class FlagEnums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, out object? result) => Enums.GetCache(enumType).TryParseFlags(value, false, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -2682,6 +2998,9 @@ public static class FlagEnums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, null, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -2696,6 +3015,9 @@ public static class FlagEnums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out object? result) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, Enums.DefaultFormats);
 
     /// <summary>
@@ -2714,6 +3036,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out object? result, EnumFormat format) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, ValueCollection.Create(format));
 
     /// <summary>
@@ -2733,6 +3058,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out object? result, EnumFormat format0, EnumFormat format1) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1));
 
     /// <summary>
@@ -2753,6 +3081,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out object? result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, ValueCollection.Create(format0, format1, format2));
 
     /// <summary>
@@ -2771,6 +3102,9 @@ public static class FlagEnums
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("This method is not supported in AOT.")]
+#endif
     public static bool TryParseFlags(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, string? delimiter, out object? result, params EnumFormat[]? formats) => Enums.GetCache(enumType).TryParseFlags(value, ignoreCase, delimiter, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.DefaultFormats);
 #endif
     #endregion

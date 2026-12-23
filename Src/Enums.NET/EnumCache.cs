@@ -128,11 +128,11 @@ internal abstract class EnumCache
         get
         {
             var enumComparer = _enumComparer;
-            return enumComparer ?? Interlocked.CompareExchange(ref _enumComparer, enumComparer = CreateEnumComparer(), null) ?? enumComparer;
+            return enumComparer ?? Interlocked.CompareExchange(ref _enumComparer, enumComparer = GetEnumComparer(), null) ?? enumComparer;
         }
     }
 
-    protected abstract EnumComparer CreateEnumComparer();
+    protected abstract EnumComparer GetEnumComparer();
     public abstract string AsString(ref byte value);
     public abstract string AsString(ref byte value, string format);
     public abstract string? AsString(ref byte value, EnumFormat format);
@@ -303,7 +303,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
 {
     internal readonly IEnumBridge<TUnderlying, TUnderlyingOperations> EnumBridge;
     private readonly bool _isContiguous;
-    private readonly object? _customValidator;
+    private bool? _hasCustomValidator;
     private readonly TUnderlying _allFlags;
     private protected readonly TUnderlying _maxDefined;
     private protected readonly TUnderlying _minDefined;
@@ -312,11 +312,10 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
     private readonly int _distinctCount;
     private EnumMemberParser?[] _enumMemberParsers = [];
 
-    protected EnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, bool isFlagEnum, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, bool isContiguous, object? customValidator)
+    protected EnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, bool isFlagEnum, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, bool isContiguous)
         : base(enumType, typeof(TUnderlying), isFlagEnum, distinctCount != members.Length)
     {
         EnumBridge = enumBridge;
-        _customValidator = customValidator;
         _members = members;
         _buckets = buckets;
         _allFlags = allFlags;
@@ -335,7 +334,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
 
     #region Standard Enum Operations
     #region Type Methods
-    protected sealed override EnumComparer CreateEnumComparer() => EnumBridge.CreateEnumComparer(this);
+    protected sealed override EnumComparer GetEnumComparer() => EnumBridge.GetEnumComparer(this);
 
     public sealed override int GetMemberCount(EnumMemberSelection selection)
     {
@@ -689,7 +688,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
     public bool IsValid(TUnderlying value, EnumValidation validation) => validation switch
     {
         EnumValidation.None => true,
-        EnumValidation.Default => _customValidator != null ? EnumBridge.CustomValidate(_customValidator, value) : (IsFlagEnum && IsValidFlagCombination(value)) || IsDefined(value),
+        EnumValidation.Default => (_hasCustomValidator ??= EnumBridge.HasEnumValidatorAttribute()) ? EnumBridge.CustomValidate(value) : (IsFlagEnum && IsValidFlagCombination(value)) || IsDefined(value),
         EnumValidation.IsDefined => IsDefined(value),
         EnumValidation.IsValidFlagCombination => IsValidFlagCombination(value),
         _ => validation.Validate(nameof(validation)) != validation
@@ -1797,8 +1796,8 @@ internal abstract class StandardEnumCache<TUnderlying, TUnderlyingOperations> : 
 #endif
     where TUnderlyingOperations : struct, IUnderlyingOperations<TUnderlying>
 {
-    protected StandardEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, bool isContiguous, object? customValidator)
-        : base(enumType, enumBridge, isFlagEnum: false, members, buckets, allFlags, distinctCount, isContiguous, customValidator)
+    protected StandardEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, bool isContiguous)
+        : base(enumType, enumBridge, isFlagEnum: false, members, buckets, allFlags, distinctCount, isContiguous)
     {
     }
 
@@ -1928,8 +1927,8 @@ internal sealed class ContiguousStandardEnumCache<TUnderlying, TUnderlyingOperat
 {
     private readonly EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] _distinctMembers;
 
-    public ContiguousStandardEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, object? customValidator)
-        : base(enumType, enumBridge, members, buckets, allFlags, distinctCount, isContiguous: true, customValidator)
+    public ContiguousStandardEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount)
+        : base(enumType, enumBridge, members, buckets, allFlags, distinctCount, isContiguous: true)
     {
         if (distinctCount == members.Length)
         {
@@ -2016,8 +2015,8 @@ internal sealed class NonContiguousStandardEnumCache<TUnderlying, TUnderlyingOpe
 #endif
     where TUnderlyingOperations : struct, IUnderlyingOperations<TUnderlying>
 {
-    public NonContiguousStandardEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, object? customValidator)
-        : base(enumType, enumBridge, members, buckets, allFlags, distinctCount, isContiguous: false, customValidator)
+    public NonContiguousStandardEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount)
+        : base(enumType, enumBridge, members, buckets, allFlags, distinctCount, isContiguous: false)
     {
     }
 
@@ -2063,8 +2062,8 @@ internal sealed class FlagEnumCache<TUnderlying, TUnderlyingOperations> : EnumCa
 #endif
     where TUnderlyingOperations : struct, IUnderlyingOperations<TUnderlying>
 {
-    public FlagEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, bool isContiguous, object? customValidator)
-        : base(enumType, enumBridge, isFlagEnum: true, members, buckets, allFlags, distinctCount, isContiguous, customValidator)
+    public FlagEnumCache(Type enumType, IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMemberInternal<TUnderlying, TUnderlyingOperations>[] members, EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[] buckets, TUnderlying allFlags, int distinctCount, bool isContiguous)
+        : base(enumType, enumBridge, isFlagEnum: true, members, buckets, allFlags, distinctCount, isContiguous)
     {
     }
 

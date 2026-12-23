@@ -27,6 +27,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using EnumsNET.Numerics;
+
 #if NET7_0_OR_GREATER
 using System.Numerics;
 #endif
@@ -35,9 +36,10 @@ namespace EnumsNET;
 
 internal interface IEnumBridge
 {
-    EnumComparer CreateEnumComparer(EnumCache enumCache);
+    EnumComparer GetEnumComparer(EnumCache enumCache);
     EnumMember CreateEnumMember(EnumMemberInternal member);
     IReadOnlyList<EnumMember> CreateMembersContainer(IEnumerable<EnumMemberInternal> members, int count, bool cached);
+    bool HasEnumValidatorAttribute();
 }
 
 internal interface IEnumBridge<TUnderlying, TUnderlyingOperations> : IEnumBridge
@@ -47,7 +49,7 @@ internal interface IEnumBridge<TUnderlying, TUnderlyingOperations> : IEnumBridge
 #endif
     where TUnderlyingOperations : struct, IUnderlyingOperations<TUnderlying>
 {
-    bool CustomValidate(object customValidator, TUnderlying value);
+    bool CustomValidate(TUnderlying value);
     TUnderlying? IsEnum(object value);
     object ToObjectUnchecked(TUnderlying value);
     IValuesContainer CreateValuesContainer(IEnumerable<EnumMemberInternal<TUnderlying, TUnderlyingOperations>> members, int count, bool cached);
@@ -63,11 +65,13 @@ internal sealed class EnumBridge<TEnum, TUnderlying, TUnderlyingOperations> : IE
 #endif
     where TUnderlyingOperations : struct, IUnderlyingOperations<TUnderlying>
 {
+    private IEnumValidatorAttribute<TEnum>? _customValidator;
+
     public object ToObjectUnchecked(TUnderlying value) => UnsafeUtility.As<TUnderlying, TEnum>(ref value);
 
-    public bool CustomValidate(object customValidator, TUnderlying value) => UnsafeUtility.As<IEnumValidatorAttribute<TEnum>>(customValidator).IsValid(UnsafeUtility.As<TUnderlying, TEnum>(ref value));
+    public bool CustomValidate(TUnderlying value) => _customValidator!.IsValid(UnsafeUtility.As<TUnderlying, TEnum>(ref value));
 
-    public EnumComparer CreateEnumComparer(EnumCache enumCache) => new EnumComparer<TEnum>(enumCache);
+    public EnumComparer GetEnumComparer(EnumCache enumCache) => EnumComparer<TEnum>.Instance;
 
     public EnumMember CreateEnumMember(EnumMemberInternal member) => new EnumMember<TEnum>(member);
 
@@ -76,4 +80,18 @@ internal sealed class EnumBridge<TEnum, TUnderlying, TUnderlyingOperations> : IE
     public IValuesContainer CreateValuesContainer(IEnumerable<EnumMemberInternal<TUnderlying, TUnderlyingOperations>> members, int count, bool cached) => new ValuesContainer<TEnum, TUnderlying, TUnderlyingOperations>(members, count, cached);
 
     public IReadOnlyList<EnumMember> CreateMembersContainer(IEnumerable<EnumMemberInternal> members, int count, bool cached) => new MembersContainer<TEnum>(members, count, cached);
+
+    public bool HasEnumValidatorAttribute() => (_customValidator ??= GetEnumValidatorAttribute()) != null;
+
+    private static IEnumValidatorAttribute<TEnum>? GetEnumValidatorAttribute()
+    {
+        foreach (var attribute in typeof(TEnum).GetCustomAttributes(false))
+        {
+            if (attribute is IEnumValidatorAttribute<TEnum> validator)
+            {
+                return validator;
+            }
+        }
+        return null;
+    }
 }
