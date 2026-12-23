@@ -29,6 +29,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using EnumsNET.CompilerServices;
 using EnumsNET.Numerics;
 using EnumsNET.Utilities;
 #if NET7_0_OR_GREATER
@@ -46,7 +47,10 @@ public static class Enums
     internal static class Cache<TEnum>
         where TEnum : struct, Enum
     {
-        public static readonly EnumCache Instance = Cacher.Create(typeof(TEnum)).CreateCache<TEnum>();
+        public static readonly EnumCache Instance = EnumMetadata.CreateCache(typeof(TEnum)) ?? Cacher.Create(typeof(TEnum)).CreateCache<TEnum>();
+
+        // Either Instance or source generated code that delegates to it.
+        public static readonly SpecializedEnumCache Specialized = Instance.Specialized;
     }
 
     internal abstract class Cacher
@@ -108,30 +112,47 @@ public static class Enums
         {
         }
 
-        public override EnumCache CreateCache<TEnum>() => CreateCache(new EnumBridge<TEnum, TUnderlying, TUnderlyingOperations>());
+        public override EnumCache CreateCache<TEnum>() => CreateCache(new EnumBridge<TEnum, TUnderlying, TUnderlyingOperations>(null), null);
 
-        private EnumCache CreateCache(IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge)
+        public EnumCache CreateCache(IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMetadata? metadata)
         {
             var enumType = EnumType;
-            var fields = enumType.GetFields(BindingFlags.Public | BindingFlags.Static);
-            var size = HashHelpers.PowerOf2(Math.Max(fields.Length, 1));
+            // When there's source generated metadata no reflection over the enum's fields is needed.
+            var fields = metadata == null ? enumType.GetFields(BindingFlags.Public | BindingFlags.Static) : [];
+            var values = metadata != null ? (TUnderlying[])metadata.Values : [];
+            var memberCount = metadata != null ? values.Length : fields.Length;
+            var size = HashHelpers.PowerOf2(Math.Max(memberCount, 1));
             var buckets = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[size];
-            var members = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>[fields.Length];
+            var members = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>[memberCount];
 
             TUnderlyingOperations operations = default;
             var distinctCount = 0;
             TUnderlying allFlags = default;
-            for (var i = 0; i < fields.Length; ++i)
+            for (var i = 0; i < memberCount; ++i)
             {
-                var field = fields[i];
-                var name = field.Name;
-                var value = (TUnderlying)field.GetValue(null)!;
-                var attributesArray = Attribute.GetCustomAttributes(field, false);
-                var attributes = attributesArray.Length == 0 ? AttributeCollection.Empty : new AttributeCollection(attributesArray);
+                string name;
+                TUnderlying value;
+                AttributeCollection attributes;
+                bool isPrimary;
+                if (metadata != null)
+                {
+                    name = metadata.Names[i];
+                    value = values[i];
+                    attributes = metadata.GetAttributes(i);
+                    isPrimary = metadata.IsPrimary(i);
+                }
+                else
+                {
+                    var field = fields[i];
+                    name = field.Name;
+                    value = (TUnderlying)field.GetValue(null)!;
+                    var attributesArray = Attribute.GetCustomAttributes(field, false);
+                    attributes = attributesArray.Length == 0 ? AttributeCollection.Empty : new AttributeCollection(attributesArray);
+                    isPrimary = attributes.Has<PrimaryEnumMemberAttribute>();
+                }
 
                 var member = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>(value, name, attributes, i);
                 var index = i;
-                var isPrimary = attributes.Has<PrimaryEnumMemberAttribute>();
 #if NET7_0_OR_GREATER
                 while (index > 0 && (isPrimary ? members[index - 1].Value >= value : value < members[index - 1].Value))
 #else
@@ -183,12 +204,17 @@ public static class Enums
 #else
                 operations.Subtract(members[members.Length - 1].Value, operations.Create(distinctCount - 1)).Equals(members[0].Value);
 #endif
-            var isFlagEnum = enumType.IsDefined(typeof(FlagsAttribute), false);
-            return isFlagEnum
+            var isFlagEnum = metadata?.IsFlagEnum ?? enumType.IsDefined(typeof(FlagsAttribute), false);
+            EnumCache<TUnderlying, TUnderlyingOperations> enumCache = isFlagEnum
                 ? new FlagEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount, isContiguous)
                 : isContiguous
                     ? new ContiguousStandardEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount)
                     : new NonContiguousStandardEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount);
+            if (metadata?.GeneratedCache is GeneratedEnumCache<TUnderlying> generatedCache)
+            {
+                enumCache.SetGeneratedCache(generatedCache);
+            }
+            return enumCache;
         }
     }
 
@@ -1175,7 +1201,7 @@ public static class Enums
         Preconditions.NotNull(value, nameof(value));
 
         TEnum result = default;
-        Cache<TEnum>.Instance.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        Cache<TEnum>.Specialized.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
         return result;
     }
 
@@ -1277,7 +1303,7 @@ public static class Enums
         where TEnum : struct, Enum
     {
         TEnum result = default;
-        Cache<TEnum>.Instance.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        Cache<TEnum>.Specialized.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
         return result;
     }
 
@@ -1386,7 +1412,7 @@ public static class Enums
         where TEnum : struct, Enum
     {
         result = default;
-        return Cache<TEnum>.Instance.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        return Cache<TEnum>.Specialized.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
     }
 
     /// <summary>
@@ -1477,7 +1503,7 @@ public static class Enums
         where TEnum : struct, Enum
     {
         result = default;
-        return Cache<TEnum>.Instance.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        return Cache<TEnum>.Specialized.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
     }
 
     /// <summary>
@@ -4905,12 +4931,19 @@ public static class Enums
     #region Internal Methods
 #if NET7_0_OR_GREATER
     [RequiresDynamicCode("This method is not supported in AOT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "The parameterless constructor requirement comes from the struct constraint and enums don't have constructors.")]
 #endif
     internal static EnumCache? GetEnumCache(Type enumType)
     {
         if (!enumType.IsEnum)
         {
             return null;
+        }
+
+        // Source generated enums don't need a generic type to be constructed at runtime so this works in AOT.
+        if (EnumMetadata.TryGetCache(enumType, out var enumCache))
+        {
+            return enumCache;
         }
 
 #pragma warning disable IL2070 // 'this' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method. The parameter of method does not have matching annotations.

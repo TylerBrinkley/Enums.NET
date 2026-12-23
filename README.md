@@ -215,6 +215,34 @@ class EnumsNETDemo
 
 Results from running the [PerformanceTestConsole](./Src/Enums.NET.PerfTestConsole/Program.cs) BenchmarkDotNet application.
 
+## Source Generated Metadata
+By default Enums.NET retrieves an enum's members and attributes with reflection when the enum is first used. Add `GenerateEnumMetadataAttribute` to generate this at compile time instead. No other code changes are needed.
+
+```csharp
+using System;
+using EnumsNET;
+
+// For enums you can't modify
+[assembly: GenerateEnumMetadata(typeof(DayOfWeek))]
+
+[GenerateEnumMetadata]
+public enum Color
+{
+    Red,
+    Green
+}
+```
+
+A parser which switches over the members' names is also generated. The generic `Enums.TryParse` and `Enums.Parse` methods use it automatically when no formats are specified, including when called from generic code or other assemblies.
+
+This is intended for Native AOT, where it makes an enum's first use many times faster and allows the methods that take a `Type`, such as `Enums.GetNames(typeof(Color))`, to be used with the enum. Those methods still produce the `IL3050` warning which can be suppressed when all the enums used with them are generated. Parsing a member's name is also two to three times faster. Without Native AOT it's usually not worthwhile as each generated enum adds roughly 0.1 ms to startup and its first use is slower, while parsing is only slightly faster.
+
+* Requires C# 9 and the .NET 7 SDK or Visual Studio 2022 17.4 or later.
+* Enums and attributes must be accessible from another file in the assembly, e.g. not `private`. Otherwise a warning is reported and reflection is used.
+* The members of an enum from another assembly are captured when your code is compiled, so recompile when updating that assembly.
+* If multiple assemblies generate the same enum's metadata the first one registered is used by the whole process. If it was compiled against a different version of the enum, names and values can be silently wrong everywhere, even in code that doesn't use that assembly. So prefer to only generate metadata for enums you don't own in applications, not in libraries.
+* When targeting a framework without `ModuleInitializerAttribute` one is generated. If another source generator also adds one, configure that generator to exclude it.
+
 ## Interface
 See [fuget](https://www.fuget.org/packages/Enums.NET) for exploring the interface.
 
