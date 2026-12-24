@@ -268,18 +268,18 @@ public enum StringOnlyEnum
     A
 }
 
-internal sealed class HookedCache : GeneratedEnumCache<int>
+internal sealed class HookedCache : SpecializedEnumCache
 {
 #if SPAN
-    public override bool TryParse(ReadOnlySpan<char> value, bool ignoreCase, ref byte result) => value is "Generated" ? Set(ref result, 5) : base.TryParse(value, ignoreCase, ref result);
+    public override bool TryParse(ReadOnlySpan<char> value, bool ignoreCase, ref byte result) => value is "Generated" ? Set<int>(ref result, 5) : base.TryParse(value, ignoreCase, ref result);
 #else
-    public override bool TryParse(string? value, bool ignoreCase, ref byte result) => value is "Generated" ? Set(ref result, 5) : base.TryParse(value, ignoreCase, ref result);
+    public override bool TryParse(string? value, bool ignoreCase, ref byte result) => value is "Generated" ? Set<int>(ref result, 5) : base.TryParse(value, ignoreCase, ref result);
 #endif
 }
 
-internal sealed class StringOnlyCache : GeneratedEnumCache<int>
+internal sealed class StringOnlyCache : SpecializedEnumCache
 {
-    public override bool TryParse(string? value, bool ignoreCase, ref byte result) => value == "A" ? Set(ref result, 0) : base.TryParse(value, ignoreCase, ref result);
+    public override bool TryParse(string? value, bool ignoreCase, ref byte result) => value == "A" ? Set<int>(ref result, 0) : base.TryParse(value, ignoreCase, ref result);
 }
 
 [GenerateEnumMetadata]

@@ -33,7 +33,7 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace EnumsNET.SourceGenerator;
 
 /// <summary>
-/// Writes an enum's <c>GeneratedEnumCache</c> which switches over its members' names and parses numbers. It only handles text that's certain to be parsed
+/// Writes an enum's <c>SpecializedEnumCache</c> which switches over its members' names and parses numbers. It only handles text that's certain to be parsed
 /// identically by the library and leaves everything else to it.
 /// </summary>
 internal static class CacheWriter
@@ -58,7 +58,7 @@ internal static class CacheWriter
         var useSpans = LibraryUsesSpans(compilation);
         var valueType = useSpans ? "global::System.ReadOnlySpan<char>" : "string";
         var sb = new StringBuilder();
-        sb.Append($@"        private sealed class {className} : global::EnumsNET.CompilerServices.GeneratedEnumCache<{underlyingTypeName}>
+        sb.Append($@"        private sealed class {className} : global::EnumsNET.CompilerServices.SpecializedEnumCache
         {{
             public override bool TryParse({valueType} text, bool ignoreCase, ref byte result)
             {{
@@ -83,7 +83,7 @@ internal static class CacheWriter
             foreach (var member in members)
             {
                 sb.Append($@"                        case {Quote(member.Key)}:
-                            return Set(ref result, {AttributeWriter.WritePrimitive(member.Value, underlyingTypeName)});
+                            return Set<{underlyingTypeName}>(ref result, {AttributeWriter.WritePrimitive(member.Value, underlyingTypeName)});
 ");
             }
             sb.Append("                    }\n");
@@ -104,7 +104,7 @@ internal static class CacheWriter
         {
             sb.Append($@"                if (text.Length > 0 && text[0] <= '9' && {underlyingTypeName}.TryParse(text, global::System.Globalization.NumberStyles.AllowLeadingSign, global::System.Globalization.CultureInfo.InvariantCulture, out var number))
                 {{
-                    return Set(ref result, number);
+                    return Set<{underlyingTypeName}>(ref result, number);
                 }}
 ");
         }
@@ -131,7 +131,7 @@ internal static class CacheWriter
             {
                 sb.Append($@"                            if ({(useSpans ? "global::System.MemoryExtensions.Equals" : "string.Equals")}(text, {Quote(member.Key)}, global::System.StringComparison.{comparison}))
                             {{
-                                return Set(ref result, {AttributeWriter.WritePrimitive(member.Value, underlyingTypeName)});
+                                return Set<{underlyingTypeName}>(ref result, {AttributeWriter.WritePrimitive(member.Value, underlyingTypeName)});
                             }}
 ");
             }
@@ -153,7 +153,7 @@ internal static class CacheWriter
     }
 
     private static bool LibraryUsesSpans(Compilation compilation) =>
-        compilation.GetTypeByMetadataName("EnumsNET.CompilerServices.GeneratedEnumCache`1")?.GetMembers("TryParse").OfType<IMethodSymbol>()
+        compilation.GetTypeByMetadataName("EnumsNET.CompilerServices.SpecializedEnumCache")?.GetMembers("TryParse").OfType<IMethodSymbol>()
             .Any(m => m.Parameters[0].Type.MetadataName == "ReadOnlySpan`1") == true;
 
     private static string Quote(string value) => SymbolDisplay.FormatLiteral(value, quote: true);

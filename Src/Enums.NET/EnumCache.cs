@@ -71,6 +71,17 @@ internal abstract class EnumCache : SpecializedEnumCache
 
     internal EnumCache? Next;
 
+    // Redeclared as abstract as the base methods are only for source generated code
+    public abstract override bool TryParse(
+#if SPAN_PARSE
+        ReadOnlySpan<char>
+#else
+        string?
+#endif
+        value, bool ignoreCase, ref byte result);
+
+    internal abstract override void Parse(ParseType value, bool ignoreCase, ref byte result);
+
     protected EnumCache(Type enumType, Type underlyingType, bool isFlagEnum, bool hasDuplicateValues)
     {
         EnumType = enumType;
@@ -1104,7 +1115,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
         ? result
         : ParseFlagsInternal(value, ignoreCase, null, Enums.DefaultFormats);
 
-    internal void SetGeneratedCache(GeneratedEnumCache<TUnderlying> generatedCache)
+    internal void SetGeneratedCache(SpecializedEnumCache generatedCache)
     {
         generatedCache.Cache = this;
         Specialized = generatedCache;

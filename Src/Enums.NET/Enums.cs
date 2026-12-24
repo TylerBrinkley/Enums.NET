@@ -214,7 +214,7 @@ public static class Enums
                 : isContiguous
                     ? new ContiguousStandardEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount)
                     : new NonContiguousStandardEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount);
-            if (metadata?.GeneratedCache is GeneratedEnumCache<TUnderlying> generatedCache)
+            if (metadata?.GeneratedCache is { } generatedCache)
             {
                 enumCache.SetGeneratedCache(generatedCache);
             }
