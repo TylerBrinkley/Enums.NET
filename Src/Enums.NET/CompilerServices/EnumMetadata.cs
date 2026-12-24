@@ -97,7 +97,8 @@ public sealed class EnumMetadata
     internal bool IsPrimary(int index) => PrimaryMembers != null && Array.IndexOf(PrimaryMembers, index) >= 0;
 
     // There's a method per underlying type so that everything needed is known statically. Going from an enum type to its underlying
-    // type at runtime requires a generic virtual method call which is slow in AOT.
+    // type at runtime requires a generic virtual method call which is slow in AOT, about 140 us instead of 1.4 us for an enum's first use.
+    // That's also why this isn't part of Enums.Cacher.Create.
 
     /// <summary>
     /// Registers a factory for the metadata of an enum with an underlying type of <see cref="SByte"/>. It's invoked when the enum is first used
