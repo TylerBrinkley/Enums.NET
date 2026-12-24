@@ -26,6 +26,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using EnumsNET.CompilerServices;
 using EnumsNET.Numerics;
 
 #if NET7_0_OR_GREATER
@@ -65,7 +66,13 @@ internal sealed class EnumBridge<TEnum, TUnderlying, TUnderlyingOperations> : IE
 #endif
     where TUnderlyingOperations : struct, IUnderlyingOperations<TUnderlying>
 {
+    private readonly EnumMetadata? _metadata;
     private IEnumValidatorAttribute<TEnum>? _customValidator;
+
+    public EnumBridge(EnumMetadata? metadata)
+    {
+        _metadata = metadata;
+    }
 
     public object ToObjectUnchecked(TUnderlying value) => UnsafeUtility.As<TUnderlying, TEnum>(ref value);
 
@@ -83,8 +90,13 @@ internal sealed class EnumBridge<TEnum, TUnderlying, TUnderlyingOperations> : IE
 
     public bool HasEnumValidatorAttribute() => (_customValidator ??= GetEnumValidatorAttribute()) != null;
 
-    private static IEnumValidatorAttribute<TEnum>? GetEnumValidatorAttribute()
+    private IEnumValidatorAttribute<TEnum>? GetEnumValidatorAttribute()
     {
+        if (_metadata != null)
+        {
+            return (IEnumValidatorAttribute<TEnum>?)(object?)_metadata.ValidatorFactory?.Invoke();
+        }
+
         foreach (var attribute in typeof(TEnum).GetCustomAttributes(false))
         {
             if (attribute is IEnumValidatorAttribute<TEnum> validator)

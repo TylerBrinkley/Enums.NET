@@ -36,6 +36,12 @@
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="All" />
   </ItemGroup>
   
+  <ItemGroup>
+    <!-- The source generator isn't used by this project but is included in its package -->
+    <ProjectReference Include="..\Enums.NET.SourceGenerator\Enums.NET.SourceGenerator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="..\Enums.NET.SourceGenerator\bin\$(Configuration)\netstandard2.0\Enums.NET.SourceGenerator.dll" Pack="true" PackagePath="analyzers/dotnet/roslyn4.4/cs" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'net461'">
     <Reference Include="System.ComponentModel.DataAnnotations" />
   </ItemGroup>

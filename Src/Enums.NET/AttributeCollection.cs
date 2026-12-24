@@ -26,6 +26,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace EnumsNET;
 
@@ -36,23 +37,40 @@ public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyLis
 {
     internal static readonly AttributeCollection Empty = new([]);
 
-    private readonly Attribute[] _attributes;
+    private readonly Func<int, Attribute[]>? _factory;
+    private readonly int _memberIndex;
+    private Attribute[]? _attributes;
+
+    private Attribute[] Items => _attributes ?? CreateAttributes();
 
     /// <summary>
     /// The <see cref="AttributeCollection"/> indexer. 
     /// </summary>
     /// <param name="index">The index of the <see cref="Attribute"/> to retrieve.</param>
     /// <returns>The <see cref="Attribute"/> at the specified <paramref name="index"/></returns>
-    public Attribute this[int index] => _attributes[index];
+    public Attribute this[int index] => Items[index];
 
     /// <summary>
     /// The number of <see cref="Attribute"/>s.
     /// </summary>
-    public int Count => _attributes.Length;
+    public int Count => Items.Length;
 
     internal AttributeCollection(Attribute[] attributes)
     {
         _attributes = attributes;
+    }
+
+    // Defers creating the attributes until they're first needed.
+    internal AttributeCollection(Func<int, Attribute[]> factory, int memberIndex)
+    {
+        _factory = factory;
+        _memberIndex = memberIndex;
+    }
+
+    private Attribute[] CreateAttributes()
+    {
+        var attributes = _factory!(_memberIndex);
+        return Interlocked.CompareExchange(ref _attributes, attributes, null) ?? attributes;
     }
 
     /// <summary>
@@ -79,7 +97,7 @@ public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyLis
     public TAttribute? Get<TAttribute>()
         where TAttribute : Attribute
     {
-        foreach (var attribute in _attributes)
+        foreach (var attribute in Items)
         {
             if (attribute is TAttribute castedAttr)
             {
@@ -99,7 +117,7 @@ public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyLis
     {
         Preconditions.NotNull(attributeType, nameof(attributeType));
 
-        foreach (var attribute in _attributes)
+        foreach (var attribute in Items)
         {
             if (attributeType.IsInstanceOfType(attribute))
             {
@@ -117,7 +135,7 @@ public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyLis
     public IEnumerable<TAttribute> GetAll<TAttribute>()
         where TAttribute : Attribute
     {
-        foreach (var attribute in _attributes)
+        foreach (var attribute in Items)
         {
             if (attribute is TAttribute castedAttr)
             {
@@ -136,7 +154,7 @@ public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyLis
     {
         Preconditions.NotNull(attributeType, nameof(attributeType));
 
-        foreach (var attribute in _attributes)
+        foreach (var attribute in Items)
         {
             if (attributeType.IsInstanceOfType(attribute))
             {
@@ -149,22 +167,22 @@ public sealed partial class AttributeCollection : IList<Attribute>, IReadOnlyLis
     /// Returns an enumerator that iterates through the collection.
     /// </summary>
     /// <returns>An enumerator that iterates through the collection.</returns>
-    public IEnumerator<Attribute> GetEnumerator() => ((IEnumerable<Attribute>)_attributes).GetEnumerator();
+    public IEnumerator<Attribute> GetEnumerator() => ((IEnumerable<Attribute>)Items).GetEnumerator();
 
     #region Explicit Interface Implementation
     bool ICollection<Attribute>.IsReadOnly => true;
 
-    bool ICollection<Attribute>.Contains(Attribute item) => ((ICollection<Attribute>)_attributes).Contains(item);
+    bool ICollection<Attribute>.Contains(Attribute item) => ((ICollection<Attribute>)Items).Contains(item);
 
-    void ICollection<Attribute>.CopyTo(Attribute[] array, int arrayIndex) => _attributes.CopyTo(array, arrayIndex);
+    void ICollection<Attribute>.CopyTo(Attribute[] array, int arrayIndex) => Items.CopyTo(array, arrayIndex);
 
-    int IList<Attribute>.IndexOf(Attribute item) => ((IList<Attribute>)_attributes).IndexOf(item);
+    int IList<Attribute>.IndexOf(Attribute item) => ((IList<Attribute>)Items).IndexOf(item);
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     Attribute IList<Attribute>.this[int index]
     {
-        get => _attributes[index];
+        get => Items[index];
         set => throw new NotSupportedException();
     }
 

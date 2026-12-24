@@ -35,6 +35,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Threading;
+using EnumsNET.CompilerServices;
 using EnumsNET.Numerics;
 #if NET7_0_OR_GREATER
 using System.Numerics;
@@ -48,7 +49,7 @@ using ParseType = System.String;
 
 namespace EnumsNET;
 
-internal abstract class EnumCache
+internal abstract class EnumCache : SpecializedEnumCache
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected static bool IsNumeric(ParseType value)
@@ -61,6 +62,7 @@ internal abstract class EnumCache
     public readonly Type UnderlyingType;
     public readonly TypeCode TypeCode;
     public readonly bool IsFlagEnum;
+    internal SpecializedEnumCache Specialized; // This, or source generated code that delegates to this
     private protected readonly bool _hasDuplicateValues;
     private IReadOnlyList<string>? _names;
     private IValuesContainer? _values;
@@ -69,12 +71,24 @@ internal abstract class EnumCache
 
     internal EnumCache? Next;
 
+    // Redeclared as abstract as the base methods are only for source generated code
+    public abstract override bool TryParse(
+#if SPAN_PARSE
+        ReadOnlySpan<char>
+#else
+        string?
+#endif
+        value, bool ignoreCase, ref byte result);
+
+    internal abstract override void Parse(ParseType value, bool ignoreCase, ref byte result);
+
     protected EnumCache(Type enumType, Type underlyingType, bool isFlagEnum, bool hasDuplicateValues)
     {
         EnumType = enumType;
         UnderlyingType = underlyingType;
         TypeCode = Type.GetTypeCode(underlyingType);
         IsFlagEnum = isFlagEnum;
+        Specialized = this;
         _hasDuplicateValues = hasDuplicateValues;
     }
 
@@ -192,7 +206,6 @@ internal abstract class EnumCache
     public abstract bool IsValidFlagCombination(object value);
     public abstract void Parse(ParseType value, bool ignoreCase, ValueCollection<EnumFormat> formats, ref byte result);
     public abstract object Parse(ParseType value, bool ignoreCase, ValueCollection<EnumFormat> formats);
-    public abstract void Parse(ParseType value, bool ignoreCase, ref byte result);
     public abstract object Parse(ParseType value, bool ignoreCase);
     public abstract void ParseFlags(ParseType value, bool ignoreCase, string? delimiter, ValueCollection<EnumFormat> formats, ref byte result);
     public abstract object ParseFlags(ParseType value, bool ignoreCase, string? delimiter, ValueCollection<EnumFormat> formats);
@@ -256,13 +269,6 @@ internal abstract class EnumCache
         string?
 #endif
         value, bool ignoreCase, out object? result, ValueCollection<EnumFormat> formats);
-    public abstract bool TryParse(
-#if SPAN_PARSE
-        ReadOnlySpan<char>
-#else
-        string?
-#endif
-        value, bool ignoreCase, ref byte result);
     public abstract bool TryParse(
 #if SPAN_PARSE
         ReadOnlySpan<char>
@@ -987,7 +993,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
     {
         if (IsFlagEnum)
         {
-            return ParseFlagsInternal(value, ignoreCase, null, Enums.DefaultFormats);
+            return ParseFlagsInternal(value, ignoreCase);
         }
 
         value = value.Trim();
@@ -1013,7 +1019,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
     {
         if (IsFlagEnum)
         {
-            return TryParseFlags(value, ignoreCase, null, out result, Enums.DefaultFormats);
+            return TryParseFlags(value, ignoreCase, out result);
         }
 
         if (value != null)
@@ -1070,12 +1076,49 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected bool TryParseInternal(ParseType value, bool ignoreCase, out TUnderlying result)
     {
-        if (!IsNumeric(value) && GetEnumMemberParser(EnumFormat.Name).TryParse(value, ignoreCase, out var member))
+        return TryParseName(value, ignoreCase, out result) || default(TUnderlyingOperations).TryParseNative(value, out result);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryParseName(ParseType value, bool ignoreCase, out TUnderlying result)
+    {
+        if (!IsNumeric(value))
         {
-            result = member.Value;
+            if (GetEnumMemberParser(EnumFormat.Name).TryParse(value, ignoreCase, out var member))
+            {
+                result = member.Value;
+                return true;
+            }
+        }
+        result = default;
+        return false;
+    }
+
+    // Tries the whole value as a single name before it's split. This shouldn't be used when there's a custom delimiter or format
+    // as the delimiter may be part of a member's text.
+    protected bool TryParseFlags(
+#if SPAN_PARSE
+        ReadOnlySpan<char>
+#else
+        string?
+#endif
+        value, bool ignoreCase, out TUnderlying result)
+    {
+        if (value != null && TryParseName(value.Trim(), ignoreCase, out result))
+        {
             return true;
         }
-        return default(TUnderlyingOperations).TryParseNative(value, out result);
+        return TryParseFlags(value, ignoreCase, null, out result, Enums.DefaultFormats);
+    }
+
+    protected TUnderlying ParseFlagsInternal(ParseType value, bool ignoreCase) => TryParseName(value.Trim(), ignoreCase, out var result)
+        ? result
+        : ParseFlagsInternal(value, ignoreCase, null, Enums.DefaultFormats);
+
+    internal void SetGeneratedCache(SpecializedEnumCache generatedCache)
+    {
+        generatedCache.Cache = this;
+        Specialized = generatedCache;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1714,24 +1757,28 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
 
         public EnumMemberParser(EnumFormat format, EnumCache<TUnderlying, TUnderlyingOperations> enumCache)
         {
+            var members = enumCache._members;
+            var formattedValues = new string?[members.Length];
+            for (var i = 0; i < members.Length; ++i)
+            {
+                formattedValues[i] = members[i].AsString(format);
+            }
+
             var size = enumCache._buckets.Length;
             var ordinalBuckets = new int[size];
+            var ordinalNexts = new int[members.Length];
+            FillBuckets(formattedValues, ordinalBuckets, ordinalNexts, ignoreCase: false);
             var ordinalIgnoreCaseBuckets = new int[size];
-            var members = enumCache._members;
+            var ordinalIgnoreCaseNexts = new int[members.Length];
+            FillBuckets(formattedValues, ordinalIgnoreCaseBuckets, ordinalIgnoreCaseNexts, ignoreCase: true);
+
             var entries = new Entry[members.Length];
             for (var i = 0; i < members.Length; ++i)
             {
-                var member = members[i];
-                var formattedValue = member.AsString(format);
+                var formattedValue = formattedValues[i];
                 if (formattedValue != null)
                 {
-                    var ordinalHashCode = formattedValue.GetHashCode();
-                    ref int ordinalBucket = ref ordinalBuckets[ordinalHashCode & (size - 1)];
-                    var ordinalIgnoreCaseHashCode = StringComparer.OrdinalIgnoreCase.GetHashCode(formattedValue);
-                    ref int ordinalIgnoreCaseBucket = ref ordinalIgnoreCaseBuckets[ordinalIgnoreCaseHashCode & (size - 1)];
-                    entries[i] = new Entry(ordinalBucket - 1, ordinalIgnoreCaseBucket - 1, formattedValue, member);
-                    ordinalBucket = i + 1;
-                    ordinalIgnoreCaseBucket = i + 1;
+                    entries[i] = new Entry(ordinalNexts[i], ordinalIgnoreCaseNexts[i], formattedValue, members[i]);
                 }
             }
             _ordinalBuckets = ordinalBuckets;
@@ -1739,17 +1786,75 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
             _entries = entries;
         }
 
+        private static void FillBuckets(string?[] formattedValues, int[] buckets, int[] nexts, bool ignoreCase)
+        {
+            for (var i = 0; i < formattedValues.Length; ++i)
+            {
+                var formattedValue = formattedValues[i];
+                if (formattedValue != null)
+                {
+#if SPAN_PARSE
+                    ParseType value = formattedValue.AsSpan();
+#else
+                    ParseType value = formattedValue;
+#endif
+                    var hashCode = ignoreCase ? GetIgnoreCaseHashCode(value) : GetHashCode(value);
+                    ref int bucket = ref buckets[hashCode & (buckets.Length - 1)];
+                    nexts[i] = bucket - 1;
+                    bucket = i + 1;
+                }
+            }
+        }
+
+        // The hash codes only use the length and the first, middle, and last characters. There's no concern over inputs that are
+        // chosen to collide as only the enum's own members are in the buckets.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int GetHashCode(ParseType value)
+        {
+            var length = value.Length;
+            if (length == 0)
+            {
+                return 0;
+            }
+            var hash = (((ulong)(uint)length << 48) | ((ulong)value[0] << 32) | ((uint)value[length >> 1] << 16) | value[length - 1]) * 0x9E3779B97F4A7C15UL;
+            return (int)((hash >> 32) ^ (hash >> 48));
+        }
+
+        // Not inlined as that slows down case-sensitive parsing
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int GetIgnoreCaseHashCode(ParseType value)
+        {
+            var length = value.Length;
+            if (length == 0)
+            {
+                return 0;
+            }
+            var source = ((ulong)(uint)length << 48) | ((ulong)value[0] << 32) | ((uint)value[length >> 1] << 16) | value[length - 1];
+            // Clearing a bit only ignores the case of ASCII characters. Non-ASCII characters are never equal to ASCII characters
+            // when ignoring case so equal values always use the same hash code.
+            if ((source & 0x0000_FF80_FF80_FF80UL) != 0)
+            {
+                return GetNonAsciiIgnoreCaseHashCode(value);
+            }
+            var hash = (source & ~0x0000_0020_0020_0020UL) * 0x9E3779B97F4A7C15UL;
+            return (int)((hash >> 32) ^ (hash >> 48));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int GetNonAsciiIgnoreCaseHashCode(ParseType value) =>
+#if SPAN_PARSE
+            string.GetHashCode(value, StringComparison.OrdinalIgnoreCase);
+#else
+            StringComparer.OrdinalIgnoreCase.GetHashCode(value);
+#endif
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryParse(ParseType formattedValue, bool ignoreCase, [NotNullWhen(true)] out EnumMemberInternal<TUnderlying, TUnderlyingOperations>? result)
         {
             var entries = _entries;
             if (ignoreCase)
             {
-#if SPAN_PARSE
-                var hashCode = string.GetHashCode(formattedValue, StringComparison.OrdinalIgnoreCase);
-#else
-                var hashCode = StringComparer.OrdinalIgnoreCase.GetHashCode(formattedValue);
-#endif
+                var hashCode = GetIgnoreCaseHashCode(formattedValue);
                 for (var i = _ordinalIgnoreCaseBuckets[hashCode & (_ordinalIgnoreCaseBuckets.Length - 1)] - 1; i >= 0; i = entries[i].OrdinalIgnoreCaseNext)
                 {
 #if SPAN_PARSE
@@ -1765,15 +1870,11 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
             }
             else
             {
-#if SPAN_PARSE
-                var hashCode = string.GetHashCode(formattedValue, StringComparison.Ordinal);
-#else
-                var hashCode = formattedValue.GetHashCode();
-#endif
+                var hashCode = GetHashCode(formattedValue);
                 for (var i = _ordinalBuckets[hashCode & (_ordinalBuckets.Length - 1)] - 1; i >= 0; i = entries[i].OrdinalNext)
                 {
 #if SPAN_PARSE
-                    if (formattedValue.Equals(entries[i].FormattedValue, StringComparison.Ordinal))
+                    if (formattedValue.SequenceEqual(entries[i].FormattedValue))
 #else
                     if (entries[i].FormattedValue == formattedValue)
 #endif
@@ -1825,7 +1926,7 @@ internal abstract class StandardEnumCache<TUnderlying, TUnderlyingOperations> : 
         throw new ArgumentException($"string was not recognized as being a member of {EnumType}", nameof(value));
     }
 
-    public sealed override void Parse(ParseType value, bool ignoreCase, ref byte result)
+    internal sealed override void Parse(ParseType value, bool ignoreCase, ref byte result)
     {
         ref TUnderlying underlying = ref UnsafeUtility.As<byte, TUnderlying>(ref result);
         underlying = ParseInternal(value, ignoreCase);
@@ -2072,7 +2173,11 @@ internal sealed class FlagEnumCache<TUnderlying, TUnderlyingOperations> : EnumCa
     public override string AsString(object value) => AsString(ToObject(value));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public new string AsString(TUnderlying value) => FormatFlagsInternal(value, GetMember(value), null, Enums.DefaultFormats)!;
+    public new string AsString(TUnderlying value)
+    {
+        var member = GetMember(value);
+        return member != null ? member.Name : FormatFlagsInternal(value, null, null, Enums.DefaultFormats)!;
+    }
 
 #if SPAN
     public override bool TryFormat(ref byte value, Span<char> destination, out int charsWritten) => TryFormat(UnsafeUtility.As<byte, TUnderlying>(ref value), destination, out charsWritten);
@@ -2094,13 +2199,13 @@ internal sealed class FlagEnumCache<TUnderlying, TUnderlyingOperations> : EnumCa
 
     public override object Parse(ParseType value, bool ignoreCase, ValueCollection<EnumFormat> formats) => EnumBridge.ToObjectUnchecked(ParseFlagsInternal(value, ignoreCase, null, formats));
 
-    public override void Parse(ParseType value, bool ignoreCase, ref byte result)
+    internal override void Parse(ParseType value, bool ignoreCase, ref byte result)
     {
         ref TUnderlying underlying = ref UnsafeUtility.As<byte, TUnderlying>(ref result);
-        underlying = ParseFlagsInternal(value, ignoreCase, null, Enums.DefaultFormats);
+        underlying = ParseFlagsInternal(value, ignoreCase);
     }
 
-    public override object Parse(ParseType value, bool ignoreCase) => EnumBridge.ToObjectUnchecked(ParseFlagsInternal(value, ignoreCase, null, Enums.DefaultFormats));
+    public override object Parse(ParseType value, bool ignoreCase) => EnumBridge.ToObjectUnchecked(ParseFlagsInternal(value, ignoreCase));
 
     public override bool TryParse(
 #if SPAN_PARSE
@@ -2144,7 +2249,7 @@ internal sealed class FlagEnumCache<TUnderlying, TUnderlyingOperations> : EnumCa
 #endif
         value, bool ignoreCase, ref byte result)
     {
-        if (TryParseFlags(value, ignoreCase, null, out var r, Enums.DefaultFormats))
+        if (TryParseFlags(value, ignoreCase, out var r))
         {
             ref TUnderlying underlying = ref UnsafeUtility.As<byte, TUnderlying>(ref result);
             underlying = r;
@@ -2161,7 +2266,7 @@ internal sealed class FlagEnumCache<TUnderlying, TUnderlyingOperations> : EnumCa
 #endif
         value, bool ignoreCase, out object? result)
     {
-        if (TryParseFlags(value, ignoreCase, null, out var r, Enums.DefaultFormats))
+        if (TryParseFlags(value, ignoreCase, out var r))
         {
             result = EnumBridge.ToObjectUnchecked(r);
             return true;

@@ -29,6 +29,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using EnumsNET.CompilerServices;
 using EnumsNET.Numerics;
 using EnumsNET.Utilities;
 #if NET7_0_OR_GREATER
@@ -43,10 +44,17 @@ namespace EnumsNET;
 /// </summary>
 public static class Enums
 {
+#if NET7_0_OR_GREATER
+    internal const string DynamicCodeMessage = "In Native AOT this is only supported for enums with source generated metadata. Apply GenerateEnumMetadataAttribute to the enum, or to the assembly for enums defined elsewhere, and suppress this warning if all of the enums used here have it.";
+#endif
+
     internal static class Cache<TEnum>
         where TEnum : struct, Enum
     {
-        public static readonly EnumCache Instance = Cacher.Create(typeof(TEnum)).CreateCache<TEnum>();
+        public static readonly EnumCache Instance = EnumMetadata.CreateCache(typeof(TEnum)) ?? Cacher.Create(typeof(TEnum)).CreateCache<TEnum>();
+
+        // Either Instance or source generated code that delegates to it.
+        public static readonly SpecializedEnumCache Specialized = Instance.Specialized;
     }
 
     internal abstract class Cacher
@@ -108,30 +116,47 @@ public static class Enums
         {
         }
 
-        public override EnumCache CreateCache<TEnum>() => CreateCache(new EnumBridge<TEnum, TUnderlying, TUnderlyingOperations>());
+        public override EnumCache CreateCache<TEnum>() => CreateCache(new EnumBridge<TEnum, TUnderlying, TUnderlyingOperations>(null), null);
 
-        private EnumCache CreateCache(IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge)
+        public EnumCache CreateCache(IEnumBridge<TUnderlying, TUnderlyingOperations> enumBridge, EnumMetadata? metadata)
         {
             var enumType = EnumType;
-            var fields = enumType.GetFields(BindingFlags.Public | BindingFlags.Static);
-            var size = HashHelpers.PowerOf2(Math.Max(fields.Length, 1));
+            // When there's source generated metadata no reflection over the enum's fields is needed.
+            var fields = metadata == null ? enumType.GetFields(BindingFlags.Public | BindingFlags.Static) : [];
+            var values = metadata != null ? (TUnderlying[])metadata.Values : [];
+            var memberCount = metadata != null ? values.Length : fields.Length;
+            var size = HashHelpers.PowerOf2(Math.Max(memberCount, 1));
             var buckets = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>?[size];
-            var members = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>[fields.Length];
+            var members = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>[memberCount];
 
             TUnderlyingOperations operations = default;
             var distinctCount = 0;
             TUnderlying allFlags = default;
-            for (var i = 0; i < fields.Length; ++i)
+            for (var i = 0; i < memberCount; ++i)
             {
-                var field = fields[i];
-                var name = field.Name;
-                var value = (TUnderlying)field.GetValue(null)!;
-                var attributesArray = Attribute.GetCustomAttributes(field, false);
-                var attributes = attributesArray.Length == 0 ? AttributeCollection.Empty : new AttributeCollection(attributesArray);
+                string name;
+                TUnderlying value;
+                AttributeCollection attributes;
+                bool isPrimary;
+                if (metadata != null)
+                {
+                    name = metadata.Names[i];
+                    value = values[i];
+                    attributes = metadata.GetAttributes(i);
+                    isPrimary = metadata.IsPrimary(i);
+                }
+                else
+                {
+                    var field = fields[i];
+                    name = field.Name;
+                    value = (TUnderlying)field.GetValue(null)!;
+                    var attributesArray = Attribute.GetCustomAttributes(field, false);
+                    attributes = attributesArray.Length == 0 ? AttributeCollection.Empty : new AttributeCollection(attributesArray);
+                    isPrimary = attributes.Has<PrimaryEnumMemberAttribute>();
+                }
 
                 var member = new EnumMemberInternal<TUnderlying, TUnderlyingOperations>(value, name, attributes, i);
                 var index = i;
-                var isPrimary = attributes.Has<PrimaryEnumMemberAttribute>();
 #if NET7_0_OR_GREATER
                 while (index > 0 && (isPrimary ? members[index - 1].Value >= value : value < members[index - 1].Value))
 #else
@@ -183,12 +208,17 @@ public static class Enums
 #else
                 operations.Subtract(members[members.Length - 1].Value, operations.Create(distinctCount - 1)).Equals(members[0].Value);
 #endif
-            var isFlagEnum = enumType.IsDefined(typeof(FlagsAttribute), false);
-            return isFlagEnum
+            var isFlagEnum = metadata?.IsFlagEnum ?? enumType.IsDefined(typeof(FlagsAttribute), false);
+            EnumCache<TUnderlying, TUnderlyingOperations> enumCache = isFlagEnum
                 ? new FlagEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount, isContiguous)
                 : isContiguous
                     ? new ContiguousStandardEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount)
                     : new NonContiguousStandardEnumCache<TUnderlying, TUnderlyingOperations>(enumType, enumBridge, members, buckets, allFlags, distinctCount);
+            if (metadata?.GeneratedCache is { } generatedCache)
+            {
+                enumCache.SetGeneratedCache(generatedCache);
+            }
+            return enumCache;
         }
     }
 
@@ -1175,7 +1205,7 @@ public static class Enums
         Preconditions.NotNull(value, nameof(value));
 
         TEnum result = default;
-        Cache<TEnum>.Instance.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        Cache<TEnum>.Specialized.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
         return result;
     }
 
@@ -1277,7 +1307,7 @@ public static class Enums
         where TEnum : struct, Enum
     {
         TEnum result = default;
-        Cache<TEnum>.Instance.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        Cache<TEnum>.Specialized.Parse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
         return result;
     }
 
@@ -1386,7 +1416,7 @@ public static class Enums
         where TEnum : struct, Enum
     {
         result = default;
-        return Cache<TEnum>.Instance.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        return Cache<TEnum>.Specialized.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
     }
 
     /// <summary>
@@ -1477,7 +1507,7 @@ public static class Enums
         where TEnum : struct, Enum
     {
         result = default;
-        return Cache<TEnum>.Instance.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
+        return Cache<TEnum>.Specialized.TryParse(value, ignoreCase, ref UnsafeUtility.As<TEnum, byte>(ref result));
     }
 
     /// <summary>
@@ -1562,12 +1592,12 @@ public static class Enums
     #region Unsafe
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     internal static EnumCache GetCacheUnsafe<TEnum>() => UnsafeCache<TEnum>.Instance ?? throw new ArgumentException("Type argument TEnum must be an enum");
 
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     internal static class UnsafeCache<TEnum>
     {
@@ -1582,7 +1612,7 @@ public static class Enums
     /// <returns>The underlying type of <typeparamref name="TEnum"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static Type GetUnderlyingTypeUnsafe<TEnum>() => GetCacheUnsafe<TEnum>().UnderlyingType;
 
@@ -1593,7 +1623,7 @@ public static class Enums
     /// <returns><typeparamref name="TEnum"/>'s underlying type's <see cref="TypeCode"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TypeCode GetTypeCodeUnsafe<TEnum>() => GetCacheUnsafe<TEnum>().TypeCode;
 
@@ -1608,7 +1638,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int GetMemberCountUnsafe<TEnum>(EnumMemberSelection selection = EnumMemberSelection.All) => GetCacheUnsafe<TEnum>().GetMemberCount(selection);
 
@@ -1623,7 +1653,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static IReadOnlyList<EnumMember<TEnum>> GetMembersUnsafe<TEnum>(EnumMemberSelection selection = EnumMemberSelection.All) => UnsafeUtility.As<IReadOnlyList<EnumMember<TEnum>>>(GetCacheUnsafe<TEnum>().GetMembers(selection));
 
@@ -1638,7 +1668,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static IReadOnlyList<string> GetNamesUnsafe<TEnum>(EnumMemberSelection selection = EnumMemberSelection.All) => GetCacheUnsafe<TEnum>().GetNames(selection);
 
@@ -1653,7 +1683,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static IReadOnlyList<TEnum> GetValuesUnsafe<TEnum>(EnumMemberSelection selection = EnumMemberSelection.All) => UnsafeUtility.As<IReadOnlyList<TEnum>>(GetCacheUnsafe<TEnum>().GetValues(selection));
     #endregion
@@ -1678,7 +1708,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(object value, EnumValidation validation = EnumValidation.None)
     {
@@ -1703,7 +1733,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(sbyte value, EnumValidation validation = EnumValidation.None)
     {
@@ -1727,7 +1757,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(byte value, EnumValidation validation = EnumValidation.None)
     {
@@ -1751,7 +1781,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(short value, EnumValidation validation = EnumValidation.None)
     {
@@ -1776,7 +1806,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(ushort value, EnumValidation validation = EnumValidation.None)
     {
@@ -1800,7 +1830,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(int value, EnumValidation validation = EnumValidation.None)
     {
@@ -1825,7 +1855,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(uint value, EnumValidation validation = EnumValidation.None)
     {
@@ -1849,7 +1879,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(long value, EnumValidation validation = EnumValidation.None)
     {
@@ -1874,7 +1904,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ToObjectUnsafe<TEnum>(ulong value, EnumValidation validation = EnumValidation.None)
     {
@@ -1898,7 +1928,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(object? value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -1921,7 +1951,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(sbyte value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -1943,7 +1973,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(byte value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -1965,7 +1995,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(short value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -1988,7 +2018,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(ushort value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -2010,7 +2040,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(int value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -2033,7 +2063,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(uint value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -2055,7 +2085,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(long value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -2078,7 +2108,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObjectUnsafe<TEnum>(ulong value, out TEnum result, EnumValidation validation = EnumValidation.None)
     {
@@ -2099,7 +2129,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool IsValidUnsafe<TEnum>(TEnum value, EnumValidation validation = EnumValidation.Default) => GetCacheUnsafe<TEnum>().IsValid(ref UnsafeUtility.As<TEnum, byte>(ref value), validation);
 
@@ -2111,7 +2141,7 @@ public static class Enums
     /// <returns>Indication if <paramref name="value"/> is defined.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool IsDefinedUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().IsDefined(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2130,7 +2160,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is invalid.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ValidateUnsafe<TEnum>(TEnum value, string paramName, EnumValidation validation = EnumValidation.Default)
     {
@@ -2146,7 +2176,7 @@ public static class Enums
     /// <returns>A string representation of <paramref name="value"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string AsStringUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().AsString(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2160,7 +2190,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="FormatException"><paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string AsStringUnsafe<TEnum>(TEnum value, string? format) => GetCacheUnsafe<TEnum>().AsString(ref UnsafeUtility.As<TEnum, byte>(ref value), string.IsNullOrEmpty(format) ? "G" : format!);
 
@@ -2175,7 +2205,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsStringUnsafe<TEnum>(TEnum value, EnumFormat format) => GetCacheUnsafe<TEnum>().AsString(ref UnsafeUtility.As<TEnum, byte>(ref value), format);
 
@@ -2191,7 +2221,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsStringUnsafe<TEnum>(TEnum value, EnumFormat format0, EnumFormat format1) => GetCacheUnsafe<TEnum>().AsString(ref UnsafeUtility.As<TEnum, byte>(ref value), ValueCollection.Create(format0, format1));
 
@@ -2208,7 +2238,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsStringUnsafe<TEnum>(TEnum value, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetCacheUnsafe<TEnum>().AsString(ref UnsafeUtility.As<TEnum, byte>(ref value), ValueCollection.Create(format0, format1, format2));
 
@@ -2223,7 +2253,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsStringUnsafe<TEnum>(TEnum value, params EnumFormat[]? formats) => GetCacheUnsafe<TEnum>().AsString(ref UnsafeUtility.As<TEnum, byte>(ref value), formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
@@ -2238,7 +2268,7 @@ public static class Enums
     /// <returns><c>true</c> if the formatting was successful; otherwise, <c>false</c>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryFormatUnsafe<TEnum>(TEnum value, Span<char> destination, out int charsWritten) => GetCacheUnsafe<TEnum>().TryFormat(ref UnsafeUtility.As<TEnum, byte>(ref value), destination, out charsWritten);
 
@@ -2254,7 +2284,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="FormatException"><paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryFormatUnsafe<TEnum>(TEnum value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default) => GetCacheUnsafe<TEnum>().TryFormat(ref UnsafeUtility.As<TEnum, byte>(ref value), destination, out charsWritten, format.Length == 0 ? "G" : format);
 
@@ -2271,7 +2301,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryFormatUnsafe<TEnum>(TEnum value, Span<char> destination, out int charsWritten, params EnumFormat[]? formats) => GetCacheUnsafe<TEnum>().TryFormat(ref UnsafeUtility.As<TEnum, byte>(ref value), destination, out charsWritten, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 #endif
@@ -2287,7 +2317,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="FormatException"><paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string FormatUnsafe<TEnum>(TEnum value, string format)
     {
@@ -2304,7 +2334,7 @@ public static class Enums
     /// <returns><paramref name="value"/>'s underlying integral value.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object GetUnderlyingValueUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().GetUnderlyingValue(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2318,7 +2348,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="sbyte"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static sbyte ToSByteUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToSByte(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2331,7 +2361,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="byte"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static byte ToByteUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToByte(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2344,7 +2374,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="short"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static short ToInt16Unsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToInt16(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2358,7 +2388,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="ushort"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static ushort ToUInt16Unsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToUInt16(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2371,7 +2401,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="int"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int ToInt32Unsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToInt32(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2385,7 +2415,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="uint"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static uint ToUInt32Unsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToUInt32(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2398,7 +2428,7 @@ public static class Enums
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="long"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static long ToInt64Unsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToInt64(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2412,7 +2442,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="ulong"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static ulong ToUInt64Unsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().ToUInt64(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2424,7 +2454,7 @@ public static class Enums
     /// <returns>Hash code of <paramref name="value"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int GetHashCodeUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().GetHashCode(ref UnsafeUtility.As<TEnum, byte>(ref value));
 
@@ -2437,7 +2467,7 @@ public static class Enums
     /// <returns>Indication if <paramref name="value"/> equals <paramref name="other"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool EqualsUnsafe<TEnum>(TEnum value, TEnum other) => GetCacheUnsafe<TEnum>().Equals(ref UnsafeUtility.As<TEnum, byte>(ref value), ref UnsafeUtility.As<TEnum, byte>(ref other));
 
@@ -2451,7 +2481,7 @@ public static class Enums
     /// and -1 if <paramref name="value"/> is less than <paramref name="other"/>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int CompareToUnsafe<TEnum>(TEnum value, TEnum other) => GetCacheUnsafe<TEnum>().CompareTo(ref UnsafeUtility.As<TEnum, byte>(ref value), ref UnsafeUtility.As<TEnum, byte>(ref other));
     #endregion
@@ -2465,7 +2495,7 @@ public static class Enums
     /// <returns><paramref name="value"/>'s enum member name if defined otherwise <c>null</c>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? GetNameUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().GetMember(ref UnsafeUtility.As<TEnum, byte>(ref value))?.Name;
 
@@ -2477,7 +2507,7 @@ public static class Enums
     /// <returns><paramref name="value"/>'s enum member attributes if defined otherwise <c>null</c>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static AttributeCollection? GetAttributesUnsafe<TEnum>(TEnum value) => GetCacheUnsafe<TEnum>().GetMember(ref UnsafeUtility.As<TEnum, byte>(ref value))?.Attributes;
 
@@ -2489,7 +2519,7 @@ public static class Enums
     /// <returns>Enum member with the specified <paramref name="value"/> if defined otherwise <c>null</c>.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(TEnum value) => UnsafeUtility.As<EnumMember<TEnum>>(GetCacheUnsafe<TEnum>().GetMember(ref UnsafeUtility.As<TEnum, byte>(ref value))?.EnumMember);
 
@@ -2503,7 +2533,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string name) => GetMemberUnsafe<TEnum>(name, false);
 
@@ -2518,7 +2548,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string name, bool ignoreCase)
     {
@@ -2541,7 +2571,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string value, bool ignoreCase, EnumFormat format) => GetMemberUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format));
 
@@ -2560,7 +2590,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => GetMemberUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -2580,7 +2610,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetMemberUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -2598,13 +2628,13 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string value, bool ignoreCase, params EnumFormat[]? formats) => GetMemberUnsafe<TEnum>(value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : NameFormat);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(string value, bool ignoreCase, ValueCollection<EnumFormat> formats)
     {
@@ -2625,7 +2655,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(ReadOnlySpan<char> name, bool ignoreCase = false) => GetMemberUnsafe<TEnum>(name, ignoreCase, DefaultFormats);
 
@@ -2643,7 +2673,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format) => GetMemberUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format));
 
@@ -2662,7 +2692,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => GetMemberUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -2682,7 +2712,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetMemberUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -2700,13 +2730,13 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, params EnumFormat[]? formats) => GetMemberUnsafe<TEnum>(value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.NameFormat);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static EnumMember<TEnum>? GetMemberUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, ValueCollection<EnumFormat> formats) => UnsafeUtility.As<EnumMember<TEnum>>(GetCacheUnsafe<TEnum>().GetMember(value, ignoreCase, formats));
 #endif
@@ -2725,7 +2755,7 @@ public static class Enums
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of <typeparamref name="TEnum"/>'s underlying type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(string value) => ParseUnsafe<TEnum>(value, false);
 
@@ -2743,7 +2773,7 @@ public static class Enums
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(string value, bool ignoreCase)
     {
@@ -2771,7 +2801,7 @@ public static class Enums
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(string value, bool ignoreCase, EnumFormat format) => ParseUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format));
 
@@ -2793,7 +2823,7 @@ public static class Enums
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(string value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => ParseUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -2816,7 +2846,7 @@ public static class Enums
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(string value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => ParseUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -2837,13 +2867,13 @@ public static class Enums
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(string value, bool ignoreCase, params EnumFormat[]? formats) => ParseUnsafe<TEnum>(value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static TEnum ParseUnsafe<TEnum>(string value, bool ignoreCase, ValueCollection<EnumFormat> formats)
     {
@@ -2869,7 +2899,7 @@ public static class Enums
     /// <paramref name="value"/> doesn't represent a member name or value of <typeparamref name="TEnum"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase = false)
     {
@@ -2895,7 +2925,7 @@ public static class Enums
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format) => ParseUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format));
 
@@ -2917,7 +2947,7 @@ public static class Enums
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => ParseUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -2940,7 +2970,7 @@ public static class Enums
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => ParseUnsafe<TEnum>(value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -2961,13 +2991,13 @@ public static class Enums
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <typeparamref name="TEnum"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TEnum ParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, params EnumFormat[]? formats) => ParseUnsafe<TEnum>(value,  ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static TEnum ParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, ValueCollection<EnumFormat> formats)
     {
@@ -2987,7 +3017,7 @@ public static class Enums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(string? value, out TEnum result) => TryParseUnsafe(value, false, out result);
 
@@ -3002,7 +3032,7 @@ public static class Enums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(string? value, bool ignoreCase, out TEnum result)
     {
@@ -3025,7 +3055,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(string? value, bool ignoreCase, out TEnum result, EnumFormat format) => TryParseUnsafe(value, ignoreCase, out result, ValueCollection.Create(format));
 
@@ -3045,7 +3075,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(string? value, bool ignoreCase, out TEnum result, EnumFormat format0, EnumFormat format1) => TryParseUnsafe(value, ignoreCase, out result, ValueCollection.Create(format0, format1));
 
@@ -3066,7 +3096,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(string? value, bool ignoreCase, out TEnum result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => TryParseUnsafe(value, ignoreCase, out result, ValueCollection.Create(format0, format1, format2));
 
@@ -3085,7 +3115,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(string? value, bool ignoreCase, out TEnum result, params EnumFormat[]? formats) => TryParseUnsafe(value, ignoreCase, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
@@ -3100,7 +3130,7 @@ public static class Enums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(ReadOnlySpan<char> value, out TEnum result) => TryParseUnsafe(value, false, out result);
 
@@ -3115,7 +3145,7 @@ public static class Enums
     /// <returns>Indication whether the conversion succeeded.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="TEnum"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result)
     {
@@ -3138,7 +3168,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result, EnumFormat format) => TryParseUnsafe(value, ignoreCase, out result, ValueCollection.Create(format));
 
@@ -3158,7 +3188,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result, EnumFormat format0, EnumFormat format1) => TryParseUnsafe(value, ignoreCase, out result, ValueCollection.Create(format0, format1));
 
@@ -3179,7 +3209,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => TryParseUnsafe(value, ignoreCase, out result, ValueCollection.Create(format0, format1, format2));
 
@@ -3198,14 +3228,14 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParseUnsafe<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result, params EnumFormat[]? formats) => TryParseUnsafe(value, ignoreCase, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 #endif
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static bool TryParseUnsafe<TEnum>(
 #if SPAN_PARSE
@@ -3228,7 +3258,7 @@ public static class Enums
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     internal static EnumCache GetCache(Type enumType)
     {
@@ -3249,7 +3279,7 @@ public static class Enums
 
     [MethodImpl(MethodImplOptions.NoInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static EnumCache GetOrAddCache(Type enumType)
     {
@@ -3303,7 +3333,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static Type GetUnderlyingType(Type enumType) => GetCache(enumType).UnderlyingType;
 
@@ -3315,7 +3345,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static TypeCode GetTypeCode(Type enumType) => GetCache(enumType).TypeCode;
 
@@ -3331,7 +3361,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int GetMemberCount(Type enumType, EnumMemberSelection selection = EnumMemberSelection.All) => GetCache(enumType).GetMemberCount(selection);
 
@@ -3347,7 +3377,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static IReadOnlyList<EnumMember> GetMembers(Type enumType, EnumMemberSelection selection = EnumMemberSelection.All) => GetCache(enumType).GetMembers(selection);
 
@@ -3363,7 +3393,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static IReadOnlyList<string> GetNames(Type enumType, EnumMemberSelection selection = EnumMemberSelection.All) => GetCache(enumType).GetNames(selection);
 
@@ -3379,7 +3409,7 @@ public static class Enums
     /// -or-
     /// <paramref name="selection"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static IReadOnlyList<object> GetValues(Type enumType, EnumMemberSelection selection = EnumMemberSelection.All) => GetCache(enumType).GetValues(selection).GetNonGenericContainer();
     #endregion
@@ -3404,7 +3434,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, object value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3425,7 +3455,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, sbyte value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3445,7 +3475,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, byte value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3465,7 +3495,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, short value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3486,7 +3516,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, ushort value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3506,7 +3536,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, int value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3527,7 +3557,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, uint value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3547,7 +3577,7 @@ public static class Enums
     /// the result is invalid with the specified <paramref name="validation"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, long value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3568,7 +3598,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the underlying type's value range.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object ToObject(Type enumType, ulong value, EnumValidation validation = EnumValidation.None) => GetCache(enumType).ToObject(value, validation);
 
@@ -3588,7 +3618,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, object? value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3608,7 +3638,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, sbyte value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3627,7 +3657,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, byte value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3646,7 +3676,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, short value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3666,7 +3696,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, ushort value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3685,7 +3715,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, int value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3705,7 +3735,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, uint value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3724,7 +3754,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, long value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
 
@@ -3744,7 +3774,7 @@ public static class Enums
     /// <paramref name="validation"/> is an invalid value.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryToObject(Type enumType, ulong value, out object? result, EnumValidation validation = EnumValidation.None) => GetCache(enumType).TryToObject(value, out result, validation);
     #endregion
@@ -3767,7 +3797,7 @@ public static class Enums
     /// -or-
     /// <paramref name="validation"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool IsValid(Type enumType, object value, EnumValidation validation = EnumValidation.Default) => GetCache(enumType).IsValid(value, validation);
 
@@ -3782,7 +3812,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool IsDefined(Type enumType, object value) => GetCache(enumType).IsDefined(value);
 
@@ -3803,7 +3833,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is invalid.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Validate(Type enumType, object value, string paramName, EnumValidation validation = EnumValidation.Default) => GetCache(enumType).Validate(value, paramName, validation);
 
@@ -3818,7 +3848,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string AsString(Type enumType, object value) => GetCache(enumType).AsString(value);
 
@@ -3835,7 +3865,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="FormatException"><paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string AsString(Type enumType, object value, string? format) => GetCache(enumType).AsString(value, string.IsNullOrEmpty(format) ? "G" : format!);
 
@@ -3851,7 +3881,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsString(Type enumType, object value, EnumFormat format) => GetCache(enumType).AsString(value, format);
 
@@ -3868,7 +3898,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsString(Type enumType, object value, EnumFormat format0, EnumFormat format1) => GetCache(enumType).AsString(value, ValueCollection.Create(format0, format1));
 
@@ -3886,7 +3916,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsString(Type enumType, object value, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetCache(enumType).AsString(value, ValueCollection.Create(format0, format1, format2));
 
@@ -3902,7 +3932,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? AsString(Type enumType, object value, params EnumFormat[]? formats) => GetCache(enumType).AsString(value, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
@@ -3920,7 +3950,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryFormat(Type enumType, object value, Span<char> destination, out int charsWritten) => GetCache(enumType).TryFormat(value, destination, out charsWritten);
 
@@ -3939,7 +3969,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="FormatException"><paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryFormat(Type enumType, object value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default) => GetCache(enumType).TryFormat(value, destination, out charsWritten, format.Length == 0 ? "G" : format);
 
@@ -3957,7 +3987,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryFormat(Type enumType, object value, Span<char> destination, out int charsWritten, params EnumFormat[]? formats) => GetCache(enumType).TryFormat(value, destination, out charsWritten, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 #endif
@@ -3975,7 +4005,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="FormatException"><paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     [return: NotNullIfNotNull(nameof(value))]
     public static string? Format(Type enumType, object value, string format)
@@ -3996,7 +4026,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object GetUnderlyingValue(Type enumType, object value) => GetCache(enumType).GetUnderlyingValue(value);
 
@@ -4013,7 +4043,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="sbyte"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static sbyte ToSByte(Type enumType, object value) => GetCache(enumType).ToSByte(value);
 
@@ -4029,7 +4059,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="byte"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static byte ToByte(Type enumType, object value) => GetCache(enumType).ToByte(value);
 
@@ -4045,7 +4075,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="short"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static short ToInt16(Type enumType, object value) => GetCache(enumType).ToInt16(value);
 
@@ -4062,7 +4092,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="ushort"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static ushort ToUInt16(Type enumType, object value) => GetCache(enumType).ToUInt16(value);
 
@@ -4078,7 +4108,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="int"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int ToInt32(Type enumType, object value) => GetCache(enumType).ToInt32(value);
 
@@ -4095,7 +4125,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="uint"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static uint ToUInt32(Type enumType, object value) => GetCache(enumType).ToUInt32(value);
 
@@ -4111,7 +4141,7 @@ public static class Enums
     /// <paramref name="value"/> is of an invalid type.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="long"/>'s value range without overflowing.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static long ToInt64(Type enumType, object value) => GetCache(enumType).ToInt64(value);
 
@@ -4128,7 +4158,7 @@ public static class Enums
     /// <exception cref="OverflowException"><paramref name="value"/> cannot fit within <see cref="ulong"/>'s value range without overflowing.</exception>
     [CLSCompliant(false)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static ulong ToUInt64(Type enumType, object value) => GetCache(enumType).ToUInt64(value);
 
@@ -4144,7 +4174,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> or <paramref name="other"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool Equals(Type enumType, object value, object other) => GetCache(enumType).Equals(value, other);
 
@@ -4161,7 +4191,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> or <paramref name="other"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static int CompareTo(Type enumType, object value, object other) => GetCache(enumType).CompareTo(value, other);
     #endregion
@@ -4178,7 +4208,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static string? GetName(Type enumType, object value) => GetCache(enumType).GetMember(value)?.Name;
 
@@ -4193,7 +4223,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static AttributeCollection? GetAttributes(Type enumType, object value) => GetCache(enumType).GetMember(value)?.Attributes;
 
@@ -4208,7 +4238,7 @@ public static class Enums
     /// -or-
     /// <paramref name="value"/> is of an invalid type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, object value) => GetCache(enumType).GetMember(value)?.EnumMember;
 
@@ -4222,7 +4252,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> or <paramref name="name"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, string name) => GetMember(enumType, name, false);
 
@@ -4237,7 +4267,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> or <paramref name="name"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, string name, bool ignoreCase)
     {
@@ -4260,7 +4290,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, string value, bool ignoreCase, EnumFormat format) => GetMember(enumType, value, ignoreCase, ValueCollection.Create(format));
 
@@ -4279,7 +4309,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, string value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => GetMember(enumType, value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -4299,7 +4329,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, string value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetMember(enumType, value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -4317,13 +4347,13 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, string value, bool ignoreCase, params EnumFormat[]? formats) => GetMember(enumType, value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : Enums.NameFormat);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static EnumMember? GetMember(Type enumType, string value, bool ignoreCase, ValueCollection<EnumFormat> formats)
     {
@@ -4344,7 +4374,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> or <paramref name="name"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, ReadOnlySpan<char> name, bool ignoreCase = false) => GetCache(enumType).GetMember(name, ignoreCase, NameFormat);
 
@@ -4362,7 +4392,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format) => GetCache(enumType).GetMember(value, ignoreCase, ValueCollection.Create(format));
 
@@ -4381,7 +4411,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => GetCache(enumType).GetMember(value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -4401,7 +4431,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetCache(enumType).GetMember(value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -4419,7 +4449,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static EnumMember? GetMember(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, params EnumFormat[]? formats) => GetCache(enumType).GetMember(value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : NameFormat);
 #endif
@@ -4438,7 +4468,7 @@ public static class Enums
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of <paramref name="enumType"/>'s underlying type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, string value) => Parse(enumType, value, false);
 
@@ -4456,7 +4486,7 @@ public static class Enums
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, string value, bool ignoreCase)
     {
@@ -4482,7 +4512,7 @@ public static class Enums
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, string value, bool ignoreCase, EnumFormat format) => Parse(enumType, value, ignoreCase, ValueCollection.Create(format));
 
@@ -4504,7 +4534,7 @@ public static class Enums
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, string value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => Parse(enumType, value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -4527,7 +4557,7 @@ public static class Enums
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, string value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => Parse(enumType, value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -4548,13 +4578,13 @@ public static class Enums
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, string value, bool ignoreCase, params EnumFormat[]? formats) => Parse(enumType, value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     private static object Parse(Type enumType, string value, bool ignoreCase, ValueCollection<EnumFormat> formats)
     {
@@ -4578,7 +4608,7 @@ public static class Enums
     /// <paramref name="value"/> doesn't represent a member name or value of <paramref name="enumType"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase = false) => GetCache(enumType).Parse(value, ignoreCase);
 
@@ -4599,7 +4629,7 @@ public static class Enums
     /// <paramref name="format"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format) => GetCache(enumType).Parse(value, ignoreCase, ValueCollection.Create(format));
 
@@ -4621,7 +4651,7 @@ public static class Enums
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1) => GetCache(enumType).Parse(value, ignoreCase, ValueCollection.Create(format0, format1));
 
@@ -4644,7 +4674,7 @@ public static class Enums
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetCache(enumType).Parse(value, ignoreCase, ValueCollection.Create(format0, format1, format2));
 
@@ -4665,7 +4695,7 @@ public static class Enums
     /// <paramref name="formats"/> contains an invalid value.</exception>
     /// <exception cref="OverflowException"><paramref name="value"/> is outside the range of the underlying type of <paramref name="enumType"/>.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static object Parse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, params EnumFormat[]? formats) => GetCache(enumType).Parse(value, ignoreCase, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 #endif
@@ -4681,7 +4711,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, string? value, out object? result) => TryParse(enumType, value, false, out result);
 
@@ -4697,7 +4727,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, string? value, bool ignoreCase, out object? result) => GetCache(enumType).TryParse(value, ignoreCase, out result);
 
@@ -4717,7 +4747,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, string? value, bool ignoreCase, out object? result, EnumFormat format) => GetCache(enumType).TryParse(value, ignoreCase, out result, ValueCollection.Create(format));
 
@@ -4738,7 +4768,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, string? value, bool ignoreCase, out object? result, EnumFormat format0, EnumFormat format1) => GetCache(enumType).TryParse(value, ignoreCase, out result, ValueCollection.Create(format0, format1));
 
@@ -4760,7 +4790,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, string? value, bool ignoreCase, out object? result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetCache(enumType).TryParse(value, ignoreCase, out result, ValueCollection.Create(format0, format1, format2));
 
@@ -4780,7 +4810,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, string? value, bool ignoreCase, out object? result, params EnumFormat[]? formats) => GetCache(enumType).TryParse(value, ignoreCase, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 
@@ -4796,7 +4826,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, ReadOnlySpan<char> value, out object? result) => GetCache(enumType).TryParse(value, false, out result);
 
@@ -4812,7 +4842,7 @@ public static class Enums
     /// <exception cref="ArgumentNullException"><paramref name="enumType"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="enumType"/> is not an enum type.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result) => GetCache(enumType).TryParse(value, ignoreCase, out result);
 
@@ -4832,7 +4862,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result, EnumFormat format) => GetCache(enumType).TryParse(value, ignoreCase, out result, ValueCollection.Create(format));
 
@@ -4853,7 +4883,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/> or <paramref name="format1"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result, EnumFormat format0, EnumFormat format1) => GetCache(enumType).TryParse(value, ignoreCase, out result, ValueCollection.Create(format0, format1));
 
@@ -4875,7 +4905,7 @@ public static class Enums
     /// -or-
     /// <paramref name="format0"/>, <paramref name="format1"/>, or <paramref name="format2"/> is an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result, EnumFormat format0, EnumFormat format1, EnumFormat format2) => GetCache(enumType).TryParse(value, ignoreCase, out result, ValueCollection.Create(format0, format1, format2));
 
@@ -4895,7 +4925,7 @@ public static class Enums
     /// -or-
     /// <paramref name="formats"/> contains an invalid value.</exception>
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
 #endif
     public static bool TryParse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result, params EnumFormat[]? formats) => GetCache(enumType).TryParse(value, ignoreCase, out result, formats?.Length > 0 ? ValueCollection.Create(formats) : DefaultFormats);
 #endif
@@ -4904,13 +4934,20 @@ public static class Enums
 
     #region Internal Methods
 #if NET7_0_OR_GREATER
-    [RequiresDynamicCode("This method is not supported in AOT.")]
+    [RequiresDynamicCode(DynamicCodeMessage)]
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "The parameterless constructor requirement comes from the struct constraint and enums don't have constructors.")]
 #endif
     internal static EnumCache? GetEnumCache(Type enumType)
     {
         if (!enumType.IsEnum)
         {
             return null;
+        }
+
+        // Source generated enums don't need a generic type to be constructed at runtime so this works in AOT.
+        if (EnumMetadata.TryGetCache(enumType, out var enumCache))
+        {
+            return enumCache;
         }
 
 #pragma warning disable IL2070 // 'this' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method. The parameter of method does not have matching annotations.
