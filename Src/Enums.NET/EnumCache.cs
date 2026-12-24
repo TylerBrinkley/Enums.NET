@@ -1740,49 +1740,26 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
             }
         }
 
-        // With more names than this having the same quick hash code a full hash code is used instead
-        private const int MaxQuickHashCollisions = 4;
-
         private readonly int[] _ordinalBuckets;
         private readonly int[] _ordinalIgnoreCaseBuckets;
         private readonly Entry[] _entries;
-        private readonly bool _useQuickHash;
-        private readonly bool _useQuickIgnoreCaseHash;
 
         public EnumMemberParser(EnumFormat format, EnumCache<TUnderlying, TUnderlyingOperations> enumCache)
         {
             var members = enumCache._members;
             var formattedValues = new string?[members.Length];
-            var isAscii = true;
             for (var i = 0; i < members.Length; ++i)
             {
-                var formattedValue = members[i].AsString(format);
-                formattedValues[i] = formattedValue;
-                if (isAscii && formattedValue != null)
-                {
-                    foreach (var c in formattedValue)
-                    {
-                        isAscii &= c <= 127;
-                    }
-                }
+                formattedValues[i] = members[i].AsString(format);
             }
 
             var size = enumCache._buckets.Length;
             var ordinalBuckets = new int[size];
             var ordinalNexts = new int[members.Length];
-            _useQuickHash = TryFillBuckets(formattedValues, ordinalBuckets, ordinalNexts, quick: true, ignoreCase: false);
-            if (!_useQuickHash)
-            {
-                TryFillBuckets(formattedValues, ordinalBuckets, ordinalNexts, quick: false, ignoreCase: false);
-            }
+            FillBuckets(formattedValues, ordinalBuckets, ordinalNexts, ignoreCase: false);
             var ordinalIgnoreCaseBuckets = new int[size];
             var ordinalIgnoreCaseNexts = new int[members.Length];
-            // The quick hash code only ignores the case of ASCII characters
-            _useQuickIgnoreCaseHash = isAscii && TryFillBuckets(formattedValues, ordinalIgnoreCaseBuckets, ordinalIgnoreCaseNexts, quick: true, ignoreCase: true);
-            if (!_useQuickIgnoreCaseHash)
-            {
-                TryFillBuckets(formattedValues, ordinalIgnoreCaseBuckets, ordinalIgnoreCaseNexts, quick: false, ignoreCase: true);
-            }
+            FillBuckets(formattedValues, ordinalIgnoreCaseBuckets, ordinalIgnoreCaseNexts, ignoreCase: true);
 
             var entries = new Entry[members.Length];
             for (var i = 0; i < members.Length; ++i)
@@ -1798,11 +1775,8 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
             _entries = entries;
         }
 
-        // Returns false if the quick hash codes have too many collisions.
-        private static bool TryFillBuckets(string?[] formattedValues, int[] buckets, int[] nexts, bool quick, bool ignoreCase)
+        private static void FillBuckets(string?[] formattedValues, int[] buckets, int[] nexts, bool ignoreCase)
         {
-            Array.Clear(buckets, 0, buckets.Length);
-            var hashCodes = new int[formattedValues.Length];
             for (var i = 0; i < formattedValues.Length; ++i)
             {
                 var formattedValue = formattedValues[i];
@@ -1813,48 +1787,54 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
 #else
                     ParseType value = formattedValue;
 #endif
-                    var hashCode = quick ? GetQuickHashCode(value, ignoreCase ? IgnoreCaseMask : -1) : GetFullHashCode(value, ignoreCase);
-                    hashCodes[i] = hashCode;
+                    var hashCode = ignoreCase ? GetIgnoreCaseHashCode(value) : GetHashCode(value);
                     ref int bucket = ref buckets[hashCode & (buckets.Length - 1)];
-                    if (quick)
-                    {
-                        var collisions = 1;
-                        for (var j = bucket - 1; j >= 0; j = nexts[j])
-                        {
-                            if (hashCodes[j] == hashCode && ++collisions > MaxQuickHashCollisions)
-                            {
-                                return false;
-                            }
-                        }
-                    }
                     nexts[i] = bucket - 1;
                     bucket = i + 1;
                 }
             }
-            return true;
         }
 
-        private const int IgnoreCaseMask = ~0x20;
-
-        // Only uses the length and the first, middle, and last characters. There's no concern over inputs that are chosen to collide
-        // as only the enum's own members are in the buckets.
+        // The hash codes only use the length and the first, middle, and last characters. There's no concern over inputs that are
+        // chosen to collide as only the enum's own members are in the buckets.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static int GetQuickHashCode(ParseType value, int mask)
+        private static int GetHashCode(ParseType value)
         {
             var length = value.Length;
             if (length == 0)
             {
                 return 0;
             }
-            var hash = (((ulong)(uint)length << 48) | ((ulong)(uint)(value[0] & mask) << 32) | ((uint)(value[length >> 1] & mask) << 16) | (uint)(value[length - 1] & mask)) * 0x9E3779B97F4A7C15UL;
+            var hash = (((ulong)(uint)length << 48) | ((ulong)value[0] << 32) | ((uint)value[length >> 1] << 16) | value[length - 1]) * 0x9E3779B97F4A7C15UL;
             return (int)((hash >> 32) ^ (hash >> 48));
         }
 
-        private static int GetFullHashCode(ParseType value, bool ignoreCase) =>
+        // Not inlined as that slows down case-sensitive parsing
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int GetIgnoreCaseHashCode(ParseType value)
+        {
+            var length = value.Length;
+            if (length == 0)
+            {
+                return 0;
+            }
+            var source = ((ulong)(uint)length << 48) | ((ulong)value[0] << 32) | ((uint)value[length >> 1] << 16) | value[length - 1];
+            // Clearing a bit only ignores the case of ASCII characters. Non-ASCII characters are never equal to ASCII characters
+            // when ignoring case so equal values always use the same hash code.
+            if ((source & 0x0000_FF80_FF80_FF80UL) != 0)
+            {
+                return GetNonAsciiIgnoreCaseHashCode(value);
+            }
+            var hash = (source & ~0x0000_0020_0020_0020UL) * 0x9E3779B97F4A7C15UL;
+            return (int)((hash >> 32) ^ (hash >> 48));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int GetNonAsciiIgnoreCaseHashCode(ParseType value) =>
 #if SPAN_PARSE
-            string.GetHashCode(value, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            string.GetHashCode(value, StringComparison.OrdinalIgnoreCase);
 #else
-            ignoreCase ? StringComparer.OrdinalIgnoreCase.GetHashCode(value) : value.GetHashCode();
+            StringComparer.OrdinalIgnoreCase.GetHashCode(value);
 #endif
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1863,7 +1843,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
             var entries = _entries;
             if (ignoreCase)
             {
-                var hashCode = _useQuickIgnoreCaseHash ? GetQuickHashCode(formattedValue, IgnoreCaseMask) : GetFullHashCode(formattedValue, true);
+                var hashCode = GetIgnoreCaseHashCode(formattedValue);
                 for (var i = _ordinalIgnoreCaseBuckets[hashCode & (_ordinalIgnoreCaseBuckets.Length - 1)] - 1; i >= 0; i = entries[i].OrdinalIgnoreCaseNext)
                 {
 #if SPAN_PARSE
@@ -1879,7 +1859,7 @@ internal abstract class EnumCache<TUnderlying, TUnderlyingOperations> : EnumCach
             }
             else
             {
-                var hashCode = _useQuickHash ? GetQuickHashCode(formattedValue, -1) : GetFullHashCode(formattedValue, false);
+                var hashCode = GetHashCode(formattedValue);
                 for (var i = _ordinalBuckets[hashCode & (_ordinalBuckets.Length - 1)] - 1; i >= 0; i = entries[i].OrdinalNext)
                 {
 #if SPAN_PARSE

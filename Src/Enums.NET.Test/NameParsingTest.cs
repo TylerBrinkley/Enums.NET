@@ -112,7 +112,12 @@ public class NameParsingTest
         ſun = 3,
         Sun = 4,
         日曜日 = 5,
-        Kelvin = 6
+        Kelvin = 6,
+        Naïve = 7,
+        NAÏVE = 8,
+        Café = 9,
+        Привет = 10,
+        Пример = 11
     }
 
     [Flags]
